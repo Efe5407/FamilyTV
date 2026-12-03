@@ -15,3 +15,6 @@
 local.properties
 *.jks
 *.keystore
+
+# Ignore Continue AI editor configuration
+/.continue/
