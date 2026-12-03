@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +46,32 @@ private const val CAT_CONTINUE = "__CONTINUE__"
 private const val CAT_FAVORITES = "__FAVORITES__"
 private const val CAT_RECENT = "__RECENT__"
 private const val CAT_ALL = "__ALL__"
+
+private fun channelItemKey(ch: Channel): String = "${ch.section}_${ch.name}_${ch.url}_${ch.seriesId}"
+
+private fun tryRequestFocus(requester: FocusRequester): Boolean = try {
+    requester.requestFocus()
+} catch (_: IllegalStateException) {
+    false
+}
+
+private suspend fun requestFocusBounded(
+    maxAttempts: Int = 6,
+    delayMs: Long = 25L,
+    requesterProvider: () -> FocusRequester?,
+): Boolean {
+    repeat(maxAttempts) { attempt ->
+        withFrameNanos { }
+        val requester = requesterProvider()
+        if (requester != null && tryRequestFocus(requester)) {
+            return true
+        }
+        if (attempt + 1 < maxAttempts) {
+            delay(delayMs)
+        }
+    }
+    return false
+}
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -118,7 +145,7 @@ fun BrowseScreen(
         sectionChannels.map { it.group }.distinct()
     }
 
-    var selectedCategory by remember(section) {
+    var selectedCategory by rememberSaveable(section) {
         mutableStateOf(
             when {
                 isPosterSection -> CAT_ALL
@@ -128,6 +155,8 @@ fun BrowseScreen(
             }
         )
     }
+    var categorySelectionEpoch by rememberSaveable(section) { mutableIntStateOf(0) }
+    var handledCategoryEpoch by rememberSaveable(section) { mutableIntStateOf(0) }
 
     var pendingUnlockGroup by remember(section) { mutableStateOf<String?>(null) }
     var focusedLiveChannel by remember(section) { mutableStateOf<Channel?>(null) }
@@ -146,13 +175,29 @@ fun BrowseScreen(
     val firstVisibleSidebarFocus = remember { FocusRequester() }
     val searchFieldFocus = remember { FocusRequester() }
     val cardFocusRequesters = remember(section) { mutableMapOf<String, FocusRequester>() }
-    var lastFocusedItemKey by remember(section) { mutableStateOf<String?>(null) }
-    var lastClickedCardKey by remember(section) { mutableStateOf<String?>(null) }
+    var lastFocusedItemKey by rememberSaveable(section) { mutableStateOf<String?>(null) }
+    var lastClickedCardKey by rememberSaveable(section) { mutableStateOf<String?>(null) }
+    var pendingReturnCardKey by rememberSaveable(section) { mutableStateOf<String?>(null) }
     var lastOverlayChannel by remember(section) { mutableStateOf<Channel?>(null) }
     var wasOverlayOpen by remember(section) { mutableStateOf(false) }
 
-    var searchOpen by remember(section) { mutableStateOf(false) }
-    var query by remember(section) { mutableStateOf("") }
+    var searchOpen by rememberSaveable(section) { mutableStateOf(false) }
+    var query by rememberSaveable(section) { mutableStateOf("") }
+    var searchCloseEpoch by remember(section) { mutableIntStateOf(0) }
+    var handledSearchCloseEpoch by remember(section) { mutableIntStateOf(0) }
+
+    fun closeSearch() {
+        searchOpen = false
+        query = ""
+        searchCloseEpoch++
+    }
+
+    fun selectCategory(category: String) {
+        searchOpen = false
+        handledSearchCloseEpoch = searchCloseEpoch
+        selectedCategory = category
+        categorySelectionEpoch++
+    }
 
     val displayedChannels = remember(
         sectionChannels,
@@ -246,18 +291,13 @@ fun BrowseScreen(
                 }
             }
 
-            repeat(5) {
-                withFrameNanos { }
-                val target = lastClickedCardKey?.let { cardFocusRequesters[it] } ?: targetSidebarFocus
-                if (runCatching { target.requestFocus() }.isSuccess) return@LaunchedEffect
-                delay(25)
+            requestFocusBounded(maxAttempts = 5) {
+                lastClickedCardKey?.let { cardFocusRequesters[it] } ?: targetSidebarFocus
             }
         }
     }
 
-    LaunchedEffect(selectedCategory, groups, isPosterSection) {
-        lastFocusedItemKey = null
-        gridState.scrollToItem(0)
+    suspend fun scrollSidebarToSelectedCategory() {
         val offset = if (isPosterSection) 1 else 0
         val targetIndex = when (selectedCategory) {
             CAT_CONTINUE -> 0
@@ -273,19 +313,79 @@ fun BrowseScreen(
         if (!visible) {
             runCatching { sidebarListState.scrollToItem(targetIndex) }
         }
+    }
+
+    LaunchedEffect(categorySelectionEpoch) {
+        if (categorySelectionEpoch == handledCategoryEpoch) return@LaunchedEffect
+        handledCategoryEpoch = categorySelectionEpoch
+        lastFocusedItemKey = null
+        lastClickedCardKey = null
+        pendingReturnCardKey = null
+        gridState.scrollToItem(0)
+        scrollSidebarToSelectedCategory()
         if (!anyOverlayOpen && pendingUnlockGroup == null) {
-            withFrameNanos { }
-            runCatching { selectedCategoryFocus.requestFocus() }
+            requestFocusBounded { selectedCategoryFocus }
         }
     }
 
     LaunchedEffect(section) {
         if (anyOverlayOpen || pendingUnlockGroup != null) return@LaunchedEffect
-        repeat(3) {
-            withFrameNanos { }
-            if (runCatching { selectedCategoryFocus.requestFocus() }.isSuccess) return@LaunchedEffect
-            delay(25)
+        scrollSidebarToSelectedCategory()
+        val returnKey = pendingReturnCardKey
+        if (returnKey != null) {
+            pendingReturnCardKey = null
+            val matchIndex = displayedChannels.indexOfFirst { channelItemKey(it) == returnKey }
+            if (matchIndex >= 0) {
+                lastFocusedItemKey = returnKey
+                lastClickedCardKey = returnKey
+                withFrameNanos { }
+                val isVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == matchIndex }
+                if (!isVisible) {
+                    runCatching { gridState.scrollToItem(matchIndex) }
+                }
+                if (requestFocusBounded { cardFocusRequesters[returnKey] }) return@LaunchedEffect
+            }
+            if (displayedChannels.isNotEmpty() && requestFocusBounded { firstVisibleCardFocus }) {
+                return@LaunchedEffect
+            }
+            requestFocusBounded { selectedCategoryFocus }
+        } else {
+            requestFocusBounded { selectedCategoryFocus }
         }
+    }
+
+    LaunchedEffect(searchCloseEpoch) {
+        if (searchCloseEpoch == handledSearchCloseEpoch) return@LaunchedEffect
+        handledSearchCloseEpoch = searchCloseEpoch
+        if (searchOpen || anyOverlayOpen || pendingUnlockGroup != null) return@LaunchedEffect
+
+        val targetKey = lastFocusedItemKey
+        val matchIndex = if (targetKey != null) {
+            displayedChannels.indexOfFirst { channelItemKey(it) == targetKey }
+        } else {
+            -1
+        }
+        if (matchIndex >= 0 && targetKey != null) {
+            withFrameNanos { }
+            val isVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == matchIndex }
+            if (!isVisible) {
+                runCatching { gridState.scrollToItem(matchIndex) }
+            }
+            if (requestFocusBounded { cardFocusRequesters[targetKey] }) return@LaunchedEffect
+        }
+        if (displayedChannels.isNotEmpty()) {
+            val firstKey = channelItemKey(displayedChannels.first())
+            withFrameNanos { }
+            val isFirstVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == 0 }
+            if (!isFirstVisible) {
+                runCatching { gridState.scrollToItem(0) }
+            }
+            if (requestFocusBounded { cardFocusRequesters[firstKey] ?: firstVisibleCardFocus }) {
+                return@LaunchedEffect
+            }
+        }
+        scrollSidebarToSelectedCategory()
+        requestFocusBounded { selectedCategoryFocus }
     }
 
     fun sidebarItemModifier(sidebarIndex: Int, isSelectedCategory: Boolean): Modifier =
@@ -337,7 +437,7 @@ fun BrowseScreen(
                             CategoryItem(
                                 label = strings.continueWatchingLabel(continueChannels.size),
                                 selected = !searchOpen && isCat,
-                                onClick = { searchOpen = false; selectedCategory = CAT_CONTINUE },
+                                onClick = { selectCategory(CAT_CONTINUE) },
                                 modifier = sidebarItemModifier(idx, isCat),
                             )
                         }
@@ -348,7 +448,7 @@ fun BrowseScreen(
                         CategoryItem(
                             label = strings.favoritesLabel(favoriteChannels.size),
                             selected = !searchOpen && isCat,
-                            onClick = { searchOpen = false; selectedCategory = CAT_FAVORITES },
+                            onClick = { selectCategory(CAT_FAVORITES) },
                             modifier = sidebarItemModifier(favIdx, isCat),
                         )
                     }
@@ -358,7 +458,7 @@ fun BrowseScreen(
                         CategoryItem(
                             label = strings.recentLabel(recentChannels.size),
                             selected = !searchOpen && isCat,
-                            onClick = { searchOpen = false; selectedCategory = CAT_RECENT },
+                            onClick = { selectCategory(CAT_RECENT) },
                             modifier = sidebarItemModifier(recIdx, isCat),
                         )
                     }
@@ -368,7 +468,7 @@ fun BrowseScreen(
                         CategoryItem(
                             label = strings.allLabel(unlockedSectionChannels.size),
                             selected = !searchOpen && isCat,
-                            onClick = { searchOpen = false; selectedCategory = CAT_ALL },
+                            onClick = { selectCategory(CAT_ALL) },
                             modifier = sidebarItemModifier(allIdx, isCat),
                         )
                     }
@@ -383,8 +483,7 @@ fun BrowseScreen(
                                 if (locked) {
                                     pendingUnlockGroup = grp
                                 } else {
-                                    searchOpen = false
-                                    selectedCategory = grp
+                                    selectCategory(grp)
                                 }
                             },
                             modifier = sidebarItemModifier(baseGroupIdx + gIdx, isCat),
@@ -452,12 +551,10 @@ fun BrowseScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(
                             onClick = {
-                                val nextOpen = !searchOpen
-                                searchOpen = nextOpen
-                                if (!nextOpen) {
-                                    query = ""
-                                    val fallback = if (hasCards) targetGridFocus else targetSidebarFocus
-                                    runCatching { fallback.requestFocus() }
+                                if (searchOpen) {
+                                    closeSearch()
+                                } else {
+                                    searchOpen = true
                                 }
                             },
                             modifier = Modifier.focusProperties {
@@ -478,10 +575,7 @@ fun BrowseScreen(
 
                 if (searchOpen) {
                     BackHandler {
-                        searchOpen = false
-                        query = ""
-                        val fallback = if (hasCards) targetGridFocus else targetSidebarFocus
-                        runCatching { fallback.requestFocus() }
+                        closeSearch()
                     }
                     LaunchedEffect(Unit) {
                         withFrameNanos { }
@@ -544,7 +638,7 @@ fun BrowseScreen(
                             items = displayedChannels,
                             key = { _, it -> "${it.section}_${it.name}_${it.url}_${it.seriesId}" },
                         ) { index, ch ->
-                            val itemKey = "${ch.section}_${ch.name}_${ch.url}_${ch.seriesId}"
+                            val itemKey = channelItemKey(ch)
                             val cardKey = PlaylistRepository.channelKey(ch)
                             val isFav = cardKey in favorites
                             val progressFraction = when (ch.section) {
@@ -564,8 +658,14 @@ fun BrowseScreen(
                             } else {
                                 Modifier
                             }
-                            val cardFocus = remember(itemKey) {
-                                cardFocusRequesters.getOrPut(itemKey) { FocusRequester() }
+                            val cardFocus = remember(itemKey) { FocusRequester() }
+                            DisposableEffect(itemKey, cardFocus) {
+                                cardFocusRequesters[itemKey] = cardFocus
+                                onDispose {
+                                    if (cardFocusRequesters[itemKey] === cardFocus) {
+                                        cardFocusRequesters.remove(itemKey)
+                                    }
+                                }
                             }
                             val cardModifier = leftEdgeModifier
                                 .then(visibleAnchorModifier)
@@ -583,6 +683,7 @@ fun BrowseScreen(
                                     isFavorite = isFav,
                                     progressFraction = progressFraction,
                                     onClick = {
+                                        lastFocusedItemKey = itemKey
                                         lastClickedCardKey = itemKey
                                         onPlay(ch)
                                     },
@@ -596,7 +697,9 @@ fun BrowseScreen(
                                     isFavorite = isFav,
                                     nowTitle = currentProg,
                                     onClick = {
+                                        lastFocusedItemKey = itemKey
                                         lastClickedCardKey = itemKey
+                                        pendingReturnCardKey = itemKey
                                         onPlay(ch)
                                     },
                                     onLongClick = { onToggleFavorite(ch) },
@@ -618,7 +721,13 @@ fun BrowseScreen(
                 isFavorite = PlaylistRepository.channelKey(selectedMovie) in favorites,
                 hasProgress = watchProgress[selectedMovie.url]?.isInProgress == true,
                 strings = strings,
-                onPlay = onPlaySelectedMovie,
+                onPlay = {
+                    val itemKey = channelItemKey(selectedMovie)
+                    lastFocusedItemKey = itemKey
+                    lastClickedCardKey = itemKey
+                    pendingReturnCardKey = itemKey
+                    onPlaySelectedMovie()
+                },
                 onToggleFavorite = { onToggleFavorite(selectedMovie) },
                 onDismiss = onCloseMovieInfo,
             )
@@ -633,8 +742,7 @@ fun BrowseScreen(
                 expectedPin = parentalPin,
                 onSuccess = {
                     onUnlockCategory(section, targetGroup)
-                    searchOpen = false
-                    selectedCategory = targetGroup
+                    selectCategory(targetGroup)
                     pendingUnlockGroup = null
                 },
                 onDismiss = { pendingUnlockGroup = null },

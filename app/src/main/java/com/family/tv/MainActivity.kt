@@ -9,9 +9,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.tv.material3.*
 import coil.Coil
@@ -19,6 +21,7 @@ import coil.EventListener
 import coil.ImageLoader
 import coil.request.ErrorResult
 import coil.request.ImageRequest
+import com.family.tv.data.Section
 import com.family.tv.data.Source
 import com.family.tv.ui.*
 import okhttp3.OkHttpClient
@@ -49,6 +52,12 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), shape = androidx.compose.ui.graphics.RectangleShape) {
                     val s by vm.state.collectAsState()
                     val strings = remember(s.language) { AppStrings(s.language) }
+                    val browseStateHolder = rememberSaveableStateHolder()
+                    LaunchedEffect(s.channels.isEmpty()) {
+                        if (s.channels.isEmpty()) {
+                            Section.entries.forEach { browseStateHolder.removeState("browse_${it.name}") }
+                        }
+                    }
                     when {
                         s.nowPlaying != null -> {
                             val current = s.nowPlaying!!
@@ -97,32 +106,35 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         s.channels.isNotEmpty() && s.selectedSection != null -> {
+                            val currentSection = s.selectedSection!!
                             Box(Modifier.fillMaxSize()) {
-                                BrowseScreen(
-                                    section = s.selectedSection!!,
-                                    channels = s.channels,
-                                    favorites = s.favorites,
-                                    recent = s.recent,
-                                    watchProgress = s.watchProgress,
-                                    seriesLastEpisode = s.seriesLastEpisode,
-                                    epgMap = s.epgMap,
-                                    parentalPin = s.parentalPin,
-                                    lockedCategories = s.lockedCategories,
-                                    unlockedCategoriesSession = s.unlockedCategoriesSession,
-                                    selectedMovie = s.selectedMovie,
-                                    selectedMovieInfo = s.selectedMovieInfo,
-                                    loadingMovieInfo = s.loadingMovieInfo,
-                                    selectedSeries = s.series,
-                                    isSeriesOpen = s.series != null,
-                                    strings = strings,
-                                    onFocusLiveChannel = vm::fetchEpgIfNeeded,
-                                    onPlay = vm::open,
-                                    onPlaySelectedMovie = vm::playSelectedMovie,
-                                    onCloseMovieInfo = vm::closeMovieInfo,
-                                    onToggleFavorite = vm::toggleFavorite,
-                                    onUnlockCategory = vm::unlockCategoryForSession,
-                                    onBack = vm::closeSection,
-                                )
+                                browseStateHolder.SaveableStateProvider(key = "browse_${currentSection.name}") {
+                                    BrowseScreen(
+                                        section = currentSection,
+                                        channels = s.channels,
+                                        favorites = s.favorites,
+                                        recent = s.recent,
+                                        watchProgress = s.watchProgress,
+                                        seriesLastEpisode = s.seriesLastEpisode,
+                                        epgMap = s.epgMap,
+                                        parentalPin = s.parentalPin,
+                                        lockedCategories = s.lockedCategories,
+                                        unlockedCategoriesSession = s.unlockedCategoriesSession,
+                                        selectedMovie = s.selectedMovie,
+                                        selectedMovieInfo = s.selectedMovieInfo,
+                                        loadingMovieInfo = s.loadingMovieInfo,
+                                        selectedSeries = s.series,
+                                        isSeriesOpen = s.series != null,
+                                        strings = strings,
+                                        onFocusLiveChannel = vm::fetchEpgIfNeeded,
+                                        onPlay = vm::open,
+                                        onPlaySelectedMovie = vm::playSelectedMovie,
+                                        onCloseMovieInfo = vm::closeMovieInfo,
+                                        onToggleFavorite = vm::toggleFavorite,
+                                        onUnlockCategory = vm::unlockCategoryForSession,
+                                        onBack = vm::closeSection,
+                                    )
+                                }
 
                                 if (s.series != null) {
                                     BackHandler { vm.closeSeries() }
