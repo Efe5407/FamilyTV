@@ -2,6 +2,7 @@ package com.family.tv
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,9 +16,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -132,6 +138,35 @@ class FocusRegressionTest {
         waitUntilWithDiagnostics("BrowseScreen 'Home' to reappear after exiting player", timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("Home").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun waitForActivityState(
+        activeScenario: ActivityScenario<MainActivity>,
+        expected: Lifecycle.State,
+        stepDescription: String,
+        timeoutMillis: Long = 5_000,
+    ) {
+        val deadline = SystemClock.uptimeMillis() + timeoutMillis
+        while (SystemClock.uptimeMillis() < deadline) {
+            val current = activeScenario.state
+            if (current == expected) return
+            if (expected != Lifecycle.State.DESTROYED && current == Lifecycle.State.DESTROYED) {
+                throw AssertionError(
+                    "Activity transitioned to DESTROYED while waiting for $expected ($stepDescription).",
+                )
+            }
+            SystemClock.sleep(50)
+        }
+        val finalState = activeScenario.state
+        val treeInfo = if (finalState == Lifecycle.State.RESUMED) {
+            "\nCurrent semantics tree:\n${boundedTreeDump()}"
+        } else {
+            ""
+        }
+        throw AssertionError(
+            "Timed out after ${timeoutMillis}ms waiting for activity state $expected ($stepDescription); " +
+                "actual state was $finalState.$treeInfo",
+        )
     }
 
     @Test
@@ -391,5 +426,120 @@ class FocusRegressionTest {
         }
         assertTextDisplayed("Live Alpha (12)", "Post-zero-result-search-close Live Browse group")
         assertNodeFocused(hasText("Live Alpha 2") and hasClickAction(), "Post-zero-result-search-close -> Live Alpha 2")
+    }
+
+    @Test
+    fun backFromHomeBackgroundsAppWithoutClearingSession() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val launcherTemplate = (
+            ctx.packageManager.getLeanbackLaunchIntentForPackage(ctx.packageName)
+                ?: ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
+                ?: Intent(ctx, MainActivity::class.java).apply {
+                    action = Intent.ACTION_MAIN
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                }
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            }
+        val initialIntent = Intent(launcherTemplate).apply {
+            putExtra("playlist_url", server.playlistUrl)
+        }
+        val activeScenario = ActivityScenario.launch<MainActivity>(initialIntent).also { scenario = it }
+
+        // Wait for HomeScreen with Live TV focused
+        assertNodeFocused(hasText("Live TV") and hasClickAction(), "Home -> Live TV", timeoutMillis = 10_000)
+
+        // Open Live Browse, then press Back once: must return to Home hub without exiting the app
+        sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilWithDiagnostics("Live BrowseScreen to load with Live Alpha (12)") {
+            composeRule.onAllNodesWithText("Home").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Live Alpha (12)").fetchSemanticsNodes().isNotEmpty()
+        }
+        pressBack(activeScenario)
+        assertNodeFocused(hasText("Live TV") and hasClickAction(), "Home -> Live TV after Browse Back")
+        assertEquals(Lifecycle.State.RESUMED, activeScenario.state)
+
+        // Press Back from Home via real onBackPressedDispatcher: must move task to background without finishing
+        activeScenario.onActivity { activity ->
+            activity.onBackPressedDispatcher.onBackPressed()
+        }
+        waitForActivityState(
+            activeScenario,
+            Lifecycle.State.CREATED,
+            "MainActivity to leave foreground after Back on Home",
+        )
+
+        var finishing = true
+        var destroyed = true
+        activeScenario.onActivity { activity ->
+            finishing = activity.isFinishing
+            destroyed = activity.isDestroyed
+        }
+        assertFalse("MainActivity should not be finishing after Back on Home", finishing)
+        assertFalse("MainActivity should not be destroyed after Back on Home", destroyed)
+
+        // Reopen via launcher-style intent without playlist_url and verify loaded hub + Live Alpha catalog
+        val relaunchIntent = Intent(launcherTemplate)
+        assertNull("Launcher reopen intent must not carry playlist_url", relaunchIntent.getStringExtra("playlist_url"))
+        ctx.startActivity(relaunchIntent)
+
+        waitForActivityState(
+            activeScenario,
+            Lifecycle.State.RESUMED,
+            "MainActivity to resume after launcher reopen",
+            timeoutMillis = 10_000,
+        )
+
+        assertNodeFocused(hasText("Live TV") and hasClickAction(), "Reopened Home -> Live TV", timeoutMillis = 5_000)
+        assertTextDisplayed("Movies", "Reopened Home -> Movies card")
+        assertTextDisplayed("Series", "Reopened Home -> Series card")
+        assertTrue(
+            "Reopened Home should not show Setup screen",
+            composeRule.onAllNodesWithText("Saved Playlists").fetchSemanticsNodes().isEmpty(),
+        )
+
+        // Verify Live Alpha catalog is still usable from the reopened hub
+        sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilWithDiagnostics("Reopened Live BrowseScreen to load with Live Alpha (12)") {
+            composeRule.onAllNodesWithText("Home").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Live Alpha (12)").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertNodeFocused(hasText("Live Alpha") and hasClickAction(), "Reopened Sidebar -> Live Alpha")
+        sendKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertNodeFocused(hasText("Live Alpha 1") and hasClickAction(), "Reopened Grid -> Live Alpha 1")
+    }
+
+    @Test
+    fun switchPlaylistButtonStillReachesSetup() {
+        val activeScenario = launchMainActivity()
+
+        // Wait for HomeScreen with Live TV focused
+        assertNodeFocused(hasText("Live TV") and hasClickAction(), "Home -> Live TV", timeoutMillis = 10_000)
+
+        // Explicitly navigate to Switch Playlist button via DPAD and activate with DPAD_CENTER
+        sendKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertNodeFocused(hasText("Movies") and hasClickAction(), "Home -> Movies")
+        sendKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertNodeFocused(hasText("Series") and hasClickAction(), "Home -> Series")
+        sendKey(KeyEvent.KEYCODE_DPAD_UP)
+        val switchFocusedImmediately = runCatching {
+            composeRule.onNode(hasText("Switch Playlist") and hasClickAction()).assertIsFocused()
+            true
+        }.getOrDefault(false)
+        if (!switchFocusedImmediately) {
+            sendKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        }
+        assertNodeFocused(hasText("Switch Playlist") and hasClickAction(), "Home -> Switch Playlist")
+        sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
+
+        // Verify SetupScreen is reached while staying in foreground
+        waitUntilWithDiagnostics("SetupScreen to appear after clicking Switch Playlist") {
+            composeRule.onAllNodesWithText("Saved Playlists").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Xtream Codes Login").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals(Lifecycle.State.RESUMED, activeScenario.state)
+        assertTextDisplayed("Saved Playlists", "SetupScreen after Switch Playlist")
+        assertTextDisplayed("Xtream Codes Login", "SetupScreen login section after Switch Playlist")
     }
 }

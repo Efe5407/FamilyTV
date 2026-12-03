@@ -153,7 +153,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         s.channels.isNotEmpty() -> {
-                            BackHandler { vm.closePlaylist() }
+                            BackHandler { moveTaskToBack(true) }
                             HomeScreen(
                                 channels = s.channels,
                                 lastVisitedSection = s.lastVisitedSection,
