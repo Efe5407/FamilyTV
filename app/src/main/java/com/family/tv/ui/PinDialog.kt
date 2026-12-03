@@ -26,11 +26,11 @@ fun PinDialog(
     onSuccess: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var entered by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf(false) }
+    var entered by remember(title, expectedPin) { mutableStateOf("") }
+    var error by remember(title, expectedPin) { mutableStateOf(false) }
     val firstDigitFocus = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(title, expectedPin) {
         runCatching { firstDigitFocus.requestFocus() }
     }
 

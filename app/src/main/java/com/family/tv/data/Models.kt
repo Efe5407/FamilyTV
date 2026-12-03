@@ -1,5 +1,8 @@
 package com.family.tv.data
 
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
 enum class Section(val label: String) { LIVE("Live TV"), MOVIES("Movies"), SERIES("Series") }
 
 data class Channel(
@@ -22,7 +25,18 @@ sealed interface Source {
 
     fun label(): String = when (this) {
         Demo -> "Demo playlist"
-        is M3u -> url.take(60)
+        is M3u -> safeM3uLabel(url)
         is Xtream -> "$host  ($user)"
+    }
+}
+
+private fun safeM3uLabel(rawUrl: String): String {
+    val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return "M3U playlist"
+    val host = parsed.host.takeIf { it.isNotBlank() } ?: return "M3U playlist"
+    val displayHost = if (':' in host) "[$host]" else host
+    return if (parsed.port != HttpUrl.defaultPort(parsed.scheme)) {
+        "$displayHost:${parsed.port}"
+    } else {
+        displayHost
     }
 }

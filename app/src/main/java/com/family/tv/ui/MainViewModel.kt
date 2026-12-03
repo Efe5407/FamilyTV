@@ -19,7 +19,11 @@ import com.family.tv.data.Source
 import com.family.tv.data.SubtitleSize
 import com.family.tv.data.VodInfo
 import com.family.tv.data.WatchProgress
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -95,46 +99,192 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     )
     val state: StateFlow<UiState> = _state
 
+    private data class EpgRequestKey(val epoch: Long, val url: String)
+
+    private var loadGeneration: Long = 0L
+    private var acceptedSourceEpoch: Long = 0L
+    private var activeSource: Source? = null
+    private var activeLoadJob: Job? = null
+    private var movieInfoRequestGen: Long = 0L
+    private var movieInfoJob: Job? = null
+    private var seriesDetailsRequestGen: Long = 0L
+    private var seriesDetailsJob: Job? = null
+    private val epgInFlight = mutableMapOf<EpgRequestKey, Job>()
+    private val epgExpiryMs = mutableMapOf<String, Long>()
+
     init {
         if (repo.autoLoginEnabled()) {
-            repo.lastSource()?.let { src ->
-                repo.attachClient(src)
-                val cached = repo.loadCachedChannels(src)
-                if (cached.isNotEmpty()) {
-                    val locks = repo.autoSeedAdultLocks(cached)
-                    _state.update { it.copy(channels = cached, lockedCategories = locks) }
-                    load(src, background = true)
-                } else {
-                    load(src, background = false)
-                }
+            repo.lastSource()?.let(::startAutoLogin)
+        }
+    }
+
+    private fun beginLoadRequest(): Long {
+        activeLoadJob?.cancel()
+        activeLoadJob = null
+        loadGeneration += 1L
+        return loadGeneration
+    }
+
+    private fun invalidateMovieInfoRequest(): Long {
+        movieInfoJob?.cancel()
+        movieInfoJob = null
+        movieInfoRequestGen += 1L
+        return movieInfoRequestGen
+    }
+
+    private fun invalidateSeriesDetailsRequest(): Long {
+        seriesDetailsJob?.cancel()
+        seriesDetailsJob = null
+        seriesDetailsRequestGen += 1L
+        return seriesDetailsRequestGen
+    }
+
+    private fun clearEpgRuntimeState() {
+        val jobs = epgInFlight.values.toList()
+        epgInFlight.clear()
+        epgExpiryMs.clear()
+        jobs.forEach { it.cancel() }
+    }
+
+    private fun computeEpgExpiryMs(programs: List<EpgProgram>, nowMs: Long): Long? {
+        if (programs.isEmpty()) return null
+        val endEpochs = programs.mapNotNull { it.endEpochMs }
+        if (endEpochs.isNotEmpty()) {
+            return minOf(endEpochs.min(), nowMs + MAX_EPG_CACHE_TTL_MS)
+        }
+        return nowMs + FALLBACK_EPG_CACHE_TTL_MS
+    }
+
+    private fun startAutoLogin(src: Source) {
+        val gen = beginLoadRequest()
+        activeLoadJob = viewModelScope.launch {
+            val cached = withContext(Dispatchers.IO) { repo.loadCachedChannels(src) }
+            if (loadGeneration != gen) return@launch
+            if (cached.isNotEmpty()) {
+                acceptCachedSource(src, cached)
+                executeLoad(src, background = true, gen = gen)
+            } else {
+                _state.update { it.copy(loading = true, error = null) }
+                executeLoad(src, background = false, gen = gen)
             }
         }
     }
 
     fun load(source: Source, background: Boolean = false) {
+        val gen = beginLoadRequest()
         if (!background) {
             _state.update { it.copy(loading = true, error = null) }
         }
-        viewModelScope.launch {
-            runCatching { repo.load(source) }
-                .onSuccess { list ->
-                    repo.save(source)
-                    val locks = repo.autoSeedAdultLocks(list)
-                    _state.update {
-                        it.copy(
-                            loading = false,
-                            channels = list,
-                            lockedCategories = locks,
-                            saved = repo.saved(),
-                        )
-                    }
-                }
-                .onFailure { e ->
-                    if (!background) {
-                        _state.update { it.copy(loading = false, error = e.message ?: "Failed to load") }
-                    }
-                }
+        activeLoadJob = viewModelScope.launch {
+            executeLoad(source, background = background, gen = gen)
         }
+    }
+
+    private suspend fun executeLoad(source: Source, background: Boolean, gen: Long) {
+        var stagedFile: File? = null
+        try {
+            val fetched = repo.fetch(source)
+            if (loadGeneration != gen) return
+            stagedFile = repo.stageCache(source, fetched.channels)
+            if (loadGeneration != gen) return
+            if (acceptLoadedSource(gen, fetched, stagedFile)) {
+                stagedFile = null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!background && loadGeneration == gen) {
+                _state.update { it.copy(loading = false, error = e.message ?: "Failed to load") }
+            }
+        } finally {
+            stagedFile?.let { file ->
+                withContext(NonCancellable + Dispatchers.IO) {
+                    repo.discardStagedCache(file)
+                }
+            }
+        }
+    }
+
+    private fun acceptCachedSource(source: Source, cached: List<Channel>) {
+        repo.attachClient(source)
+        if (activeSource != source) {
+            activeSource = source
+            acceptedSourceEpoch += 1L
+            clearEpgRuntimeState()
+        }
+        val locks = repo.autoSeedAdultLocks(cached)
+        val favorites = repo.favorites()
+        val recent = repo.recent()
+        val watchProgress = repo.allProgress()
+        val seriesLastEpisode = repo.seriesEpisodeMap()
+        _state.update {
+            it.copy(
+                channels = cached,
+                lockedCategories = locks,
+                favorites = favorites,
+                recent = recent,
+                watchProgress = watchProgress,
+                seriesLastEpisode = seriesLastEpisode,
+            )
+        }
+    }
+
+    private fun acceptLoadedSource(
+        gen: Long,
+        fetched: PlaylistRepository.FetchedPlaylist,
+        stagedFile: File?,
+    ): Boolean {
+        if (loadGeneration != gen) return false
+        val cacheCommitted = repo.commitStagedCache(stagedFile)
+        repo.attachPreparedClient(fetched.source, fetched.xtreamClient)
+        repo.save(fetched.source)
+        val locks = repo.autoSeedAdultLocks(fetched.channels)
+        val favorites = repo.favorites()
+        val recent = repo.recent()
+        val watchProgress = repo.allProgress()
+        val seriesLastEpisode = repo.seriesEpisodeMap()
+        val isSourceChange = activeSource != null && activeSource != fetched.source
+        if (activeSource != fetched.source) {
+            activeSource = fetched.source
+            acceptedSourceEpoch += 1L
+            clearEpgRuntimeState()
+        }
+        if (isSourceChange) {
+            invalidateMovieInfoRequest()
+            invalidateSeriesDetailsRequest()
+        }
+        _state.update { current ->
+            val base = current.copy(
+                loading = false,
+                error = null,
+                channels = fetched.channels,
+                lockedCategories = locks,
+                favorites = favorites,
+                recent = recent,
+                watchProgress = watchProgress,
+                seriesLastEpisode = seriesLastEpisode,
+                saved = repo.saved(),
+            )
+            if (isSourceChange) {
+                base.copy(
+                    selectedSection = null,
+                    settingsOpen = false,
+                    nowPlaying = null,
+                    nextEpisode = null,
+                    series = null,
+                    seriesInfo = null,
+                    episodes = null,
+                    selectedMovie = null,
+                    selectedMovieInfo = null,
+                    loadingMovieInfo = false,
+                    epgMap = emptyMap(),
+                    unlockedCategoriesSession = emptySet(),
+                )
+            } else {
+                base
+            }
+        }
+        return cacheCommitted
     }
 
     fun forget(source: Source) { repo.forget(source); _state.update { it.copy(saved = repo.saved()) } }
@@ -150,7 +300,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeSection() {
-        _state.update { it.copy(selectedSection = null, selectedMovie = null, selectedMovieInfo = null) }
+        invalidateMovieInfoRequest()
+        _state.update {
+            it.copy(
+                selectedSection = null,
+                selectedMovie = null,
+                selectedMovieInfo = null,
+                loadingMovieInfo = false,
+            )
+        }
     }
 
     fun openSettings() { _state.update { it.copy(settingsOpen = true) } }
@@ -309,12 +467,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- Parental Lock ----
+    private fun isCategoryLocked(state: UiState, section: Section, group: String): Boolean {
+        if (state.parentalPin == null) return false
+        val key = PlaylistRepository.categoryLockKey(section, group)
+        return key in state.lockedCategories && key !in state.unlockedCategoriesSession
+    }
+
+    private fun isChannelAllowed(state: UiState, channel: Channel): Boolean =
+        !isCategoryLocked(state, channel.section, channel.group)
+
     fun setParentalPin(pin: String?) {
         repo.setParentalPin(pin)
         _state.update {
             it.copy(
                 parentalPin = repo.parentalPin(),
-                unlockedCategoriesSession = if (pin == null) emptySet() else it.unlockedCategoriesSession,
+                unlockedCategoriesSession = emptySet(),
             )
         }
     }
@@ -322,7 +489,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleLockedCategory(section: Section, group: String) {
         val key = PlaylistRepository.categoryLockKey(section, group)
         val updated = repo.toggleLockedCategory(key)
-        _state.update { it.copy(lockedCategories = updated) }
+        _state.update {
+            it.copy(
+                lockedCategories = updated,
+                unlockedCategoriesSession = it.unlockedCategoriesSession - key,
+            )
+        }
     }
 
     fun unlockCategoryForSession(section: Section, group: String) {
@@ -338,7 +510,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearWatchProgress() {
         val cleared = repo.clearProgress()
-        _state.update { it.copy(watchProgress = cleared, seriesLastEpisode = emptyMap()) }
+        _state.update { it.copy(watchProgress = cleared, seriesLastEpisode = emptyMap(), recent = emptyList()) }
     }
 
     fun toggleFavorite(c: Channel) {
@@ -350,80 +522,182 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---- EPG Program Guide ----
     fun fetchEpgIfNeeded(ch: Channel) {
         if (ch.section != Section.LIVE || ch.url.isBlank()) return
-        if (_state.value.epgMap.containsKey(ch.url)) return
-        viewModelScope.launch {
-            val programs = repo.shortEpg(ch.url)
-            _state.update { it.copy(epgMap = it.epgMap + (ch.url to programs)) }
+        val currentState = _state.value
+        if (!isChannelAllowed(currentState, ch)) return
+        val nowMs = System.currentTimeMillis()
+        val existing = currentState.epgMap[ch.url]
+        val expiresAt = epgExpiryMs[ch.url]
+        if (!existing.isNullOrEmpty() && expiresAt != null && nowMs < expiresAt) return
+        val epoch = acceptedSourceEpoch
+        val requestKey = EpgRequestKey(epoch, ch.url)
+        if (epgInFlight[requestKey]?.isActive == true) return
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val programs = repo.shortEpg(ch.url)
+                if (acceptedSourceEpoch != epoch) return@launch
+                val fetchedAtMs = System.currentTimeMillis()
+                val nextExpiry = computeEpgExpiryMs(programs, fetchedAtMs)
+                if (nextExpiry != null) {
+                    epgExpiryMs[ch.url] = nextExpiry
+                } else {
+                    epgExpiryMs.remove(ch.url)
+                }
+                _state.update { it.copy(epgMap = it.epgMap + (ch.url to programs)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (acceptedSourceEpoch != epoch) return@launch
+                epgExpiryMs.remove(ch.url)
+                _state.update { it.copy(epgMap = it.epgMap + (ch.url to emptyList())) }
+            } finally {
+                if (epgInFlight[requestKey] === coroutineContext[Job]) {
+                    epgInFlight.remove(requestKey)
+                }
+            }
         }
+        epgInFlight[requestKey] = job
+        job.start()
     }
 
     // ---- Open Live, Movie Info, or Series ----
     fun open(c: Channel) {
-        val updatedRecent = repo.recordRecent(PlaylistRepository.channelKey(c))
+        if (!isChannelAllowed(_state.value, c)) return
         if (c.section == Section.MOVIES) {
+            val epoch = acceptedSourceEpoch
+            val requestGen = invalidateMovieInfoRequest()
             _state.update {
                 it.copy(
                     selectedMovie = c,
                     selectedMovieInfo = null,
                     loadingMovieInfo = true,
-                    recent = updatedRecent,
                 )
             }
-            viewModelScope.launch {
-                val info = repo.vodInfo(c.url)
-                _state.update { s ->
-                    if (s.selectedMovie?.url == c.url) {
-                        s.copy(selectedMovieInfo = info, loadingMovieInfo = false)
-                    } else s
+            val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val info = repo.vodInfo(c.url)
+                    if (acceptedSourceEpoch != epoch || movieInfoRequestGen != requestGen) return@launch
+                    _state.update { s ->
+                        if (acceptedSourceEpoch == epoch &&
+                            movieInfoRequestGen == requestGen &&
+                            s.selectedMovie?.url == c.url
+                        ) {
+                            s.copy(selectedMovieInfo = info, loadingMovieInfo = false)
+                        } else {
+                            s
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    if (acceptedSourceEpoch != epoch || movieInfoRequestGen != requestGen) return@launch
+                    _state.update { s ->
+                        if (acceptedSourceEpoch == epoch &&
+                            movieInfoRequestGen == requestGen &&
+                            s.selectedMovie?.url == c.url
+                        ) {
+                            s.copy(selectedMovieInfo = null, loadingMovieInfo = false)
+                        } else {
+                            s
+                        }
+                    }
+                } finally {
+                    if (movieInfoJob === coroutineContext[Job]) {
+                        movieInfoJob = null
+                    }
                 }
             }
+            movieInfoJob = job
+            job.start()
             return
         }
 
         val id = c.seriesId
         if (id == null) {
+            val updatedRecent = repo.recordRecent(PlaylistRepository.channelKey(c))
             fetchEpgIfNeeded(c)
             _state.update { it.copy(nowPlaying = c, nextEpisode = null, recent = updatedRecent) }
             return
         }
-        _state.update { it.copy(series = c, seriesInfo = null, episodes = null, recent = updatedRecent) }
-        viewModelScope.launch {
-            runCatching { repo.seriesDetails(id) }
-                .onSuccess { details ->
-                    _state.update { it.copy(seriesInfo = details.info, episodes = details.episodes) }
+        val epoch = acceptedSourceEpoch
+        val requestGen = invalidateSeriesDetailsRequest()
+        _state.update { it.copy(series = c, seriesInfo = null, episodes = null) }
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val details = repo.seriesDetails(id)
+                if (acceptedSourceEpoch != epoch || seriesDetailsRequestGen != requestGen) return@launch
+                _state.update { s ->
+                    if (acceptedSourceEpoch == epoch &&
+                        seriesDetailsRequestGen == requestGen &&
+                        s.series?.seriesId == id
+                    ) {
+                        s.copy(seriesInfo = details.info, episodes = details.episodes)
+                    } else {
+                        s
+                    }
                 }
-                .onFailure { _state.update { s -> s.copy(episodes = emptyList()) } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (acceptedSourceEpoch != epoch || seriesDetailsRequestGen != requestGen) return@launch
+                _state.update { s ->
+                    if (acceptedSourceEpoch == epoch &&
+                        seriesDetailsRequestGen == requestGen &&
+                        s.series?.seriesId == id
+                    ) {
+                        s.copy(episodes = emptyList())
+                    } else {
+                        s
+                    }
+                }
+            } finally {
+                if (seriesDetailsJob === coroutineContext[Job]) {
+                    seriesDetailsJob = null
+                }
+            }
         }
+        seriesDetailsJob = job
+        job.start()
     }
 
     fun playSelectedMovie() {
-        val movie = _state.value.selectedMovie ?: return
+        val current = _state.value
+        val movie = current.selectedMovie ?: return
+        if (!isChannelAllowed(current, movie)) return
+        invalidateMovieInfoRequest()
+        val updatedRecent = repo.recordRecent(PlaylistRepository.channelKey(movie))
         _state.update {
             it.copy(
                 nowPlaying = movie,
                 selectedMovie = null,
                 selectedMovieInfo = null,
+                loadingMovieInfo = false,
                 nextEpisode = null,
+                recent = updatedRecent,
             )
         }
     }
 
     fun closeMovieInfo() {
+        invalidateMovieInfoRequest()
         _state.update { it.copy(selectedMovie = null, selectedMovieInfo = null, loadingMovieInfo = false) }
     }
 
     fun playEpisode(e: Episode) {
-        val s = _state.value.series ?: return
+        val current = _state.value
+        val s = current.series ?: return
+        if (!isChannelAllowed(current, s)) return
         val title = "${s.name} – S${e.season}E${e.number}"
-        val eps = _state.value.episodes.orEmpty()
+        val eps = current.episodes.orEmpty()
         val idx = eps.indexOfFirst { it.season == e.season && it.number == e.number && it.url == e.url }
         val nextEp = if (idx >= 0 && idx + 1 < eps.size) eps[idx + 1] else null
-        val updatedSeriesMap = s.seriesId?.let { repo.recordSeriesEpisode(it, e.url) } ?: _state.value.seriesLastEpisode
+        val updatedSeriesMap = s.seriesId?.let { repo.recordSeriesEpisode(it, e.url) } ?: current.seriesLastEpisode
+        val updatedRecent = repo.recordRecent(PlaylistRepository.channelKey(s))
         _state.update {
             it.copy(
                 nowPlaying = s.copy(name = title, url = e.url, seriesId = null),
                 nextEpisode = nextEp,
                 seriesLastEpisode = updatedSeriesMap,
+                recent = updatedRecent,
             )
         }
     }
@@ -434,33 +708,63 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun switchChannel(delta: Int) {
-        val current = _state.value.nowPlaying ?: return
+        val currentState = _state.value
+        val current = currentState.nowPlaying ?: return
         if (current.section != Section.LIVE) return
-        val inGroup = _state.value.channels.filter { it.section == Section.LIVE && it.group == current.group }
-        val pool = if (inGroup.size > 1) inGroup else _state.value.channels.filter { it.section == Section.LIVE }
+        val inGroup = currentState.channels.filter {
+            it.section == Section.LIVE && it.group == current.group && isChannelAllowed(currentState, it)
+        }
+        val pool = if (inGroup.size > 1) {
+            inGroup
+        } else {
+            currentState.channels.filter { it.section == Section.LIVE && isChannelAllowed(currentState, it) }
+        }
         if (pool.isEmpty()) return
         val idx = pool.indexOfFirst { it.url == current.url && it.name == current.name }
-        val nextIdx = if (idx == -1) 0 else (idx + delta + pool.size) % pool.size
+        val nextIdx = if (idx == -1) 0 else ((idx + delta) % pool.size + pool.size) % pool.size
         val nextChannel = pool[nextIdx]
+        if (!isChannelAllowed(currentState, nextChannel)) return
         val updatedRecent = repo.recordRecent(PlaylistRepository.channelKey(nextChannel))
         fetchEpgIfNeeded(nextChannel)
         _state.update { it.copy(nowPlaying = nextChannel, nextEpisode = null, recent = updatedRecent) }
     }
 
     fun stopPlaying() { _state.update { it.copy(nowPlaying = null, nextEpisode = null) } }
-    fun closeSeries() { _state.update { it.copy(series = null, seriesInfo = null, episodes = null) } }
+    fun closeSeries() {
+        invalidateSeriesDetailsRequest()
+        _state.update { it.copy(series = null, seriesInfo = null, episodes = null) }
+    }
     fun closePlaylist() {
+        beginLoadRequest()
+        invalidateMovieInfoRequest()
+        invalidateSeriesDetailsRequest()
+        acceptedSourceEpoch += 1L
+        activeSource = null
+        clearEpgRuntimeState()
+        repo.detachClient()
         _state.update {
             it.copy(
+                loading = false,
+                error = null,
                 channels = emptyList(),
                 selectedSection = null,
                 settingsOpen = false,
+                nowPlaying = null,
+                nextEpisode = null,
                 series = null,
+                seriesInfo = null,
                 episodes = null,
                 selectedMovie = null,
                 selectedMovieInfo = null,
-                nextEpisode = null,
+                loadingMovieInfo = false,
+                epgMap = emptyMap(),
+                unlockedCategoriesSession = emptySet(),
             )
         }
+    }
+
+    companion object {
+        private const val FALLBACK_EPG_CACHE_TTL_MS = 5L * 60L * 1000L
+        private const val MAX_EPG_CACHE_TTL_MS = 6L * 60L * 60L * 1000L
     }
 }

@@ -26,6 +26,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -114,15 +119,21 @@ fun BrowseScreen(
     val unlockedSectionChannels = remember(sectionChannels, parentalPin, lockedCategories, unlockedCategoriesSession) {
         sectionChannels.filterNot { isGroupLocked(it.group) }
     }
+    val allChannels = remember(unlockedSectionChannels) {
+        unlockedSectionChannels.distinctBy { PlaylistRepository.channelKey(it) }
+    }
     val channelByKey = remember(channels) {
         channels.associateBy { PlaylistRepository.channelKey(it) }
     }
     val favoriteChannels = remember(unlockedSectionChannels, favorites) {
-        unlockedSectionChannels.filter { PlaylistRepository.channelKey(it) in favorites }
+        unlockedSectionChannels
+            .filter { PlaylistRepository.channelKey(it) in favorites }
+            .distinctBy { PlaylistRepository.channelKey(it) }
     }
     val recentChannels = remember(recent, channelByKey, section, parentalPin, lockedCategories, unlockedCategoriesSession) {
         recent.mapNotNull { channelByKey[it] }
             .filter { it.section == section && !isGroupLocked(it.group) }
+            .distinctBy { PlaylistRepository.channelKey(it) }
     }
     val continueChannels = remember(unlockedSectionChannels, recentChannels, watchProgress, seriesLastEpisode, section) {
         if (!isPosterSection) {
@@ -145,32 +156,39 @@ fun BrowseScreen(
         sectionChannels.map { it.group }.distinct()
     }
 
+    fun defaultCategory(): String = when {
+        isPosterSection -> CAT_ALL
+        favoriteChannels.isNotEmpty() -> CAT_FAVORITES
+        groups.firstOrNull { !isGroupLocked(it) } != null -> groups.first { !isGroupLocked(it) }
+        else -> CAT_ALL
+    }
+
     var selectedCategory by rememberSaveable(section) {
-        mutableStateOf(
-            when {
-                isPosterSection -> CAT_ALL
-                favoriteChannels.isNotEmpty() -> CAT_FAVORITES
-                groups.firstOrNull { !isGroupLocked(it) } != null -> groups.first { !isGroupLocked(it) }
-                else -> CAT_ALL
-            }
-        )
+        mutableStateOf(defaultCategory())
     }
     var categorySelectionEpoch by rememberSaveable(section) { mutableIntStateOf(0) }
     var handledCategoryEpoch by rememberSaveable(section) { mutableIntStateOf(0) }
 
     var pendingUnlockGroup by remember(section) { mutableStateOf<String?>(null) }
+    var pendingCancelledUnlockGroup by remember(section) { mutableStateOf<String?>(null) }
+    var pinCancelEpoch by remember(section) { mutableIntStateOf(0) }
+    var handledPinCancelEpoch by remember(section) { mutableIntStateOf(0) }
     var focusedLiveChannel by remember(section) { mutableStateOf<Channel?>(null) }
 
     // Debounced EPG fetch as you move across Live TV channels
-    LaunchedEffect(focusedLiveChannel) {
+    LaunchedEffect(focusedLiveChannel, parentalPin, lockedCategories, unlockedCategoriesSession) {
         val ch = focusedLiveChannel ?: return@LaunchedEffect
+        if (isGroupLocked(ch.group)) return@LaunchedEffect
         delay(350)
-        onFocusLiveChannel(ch)
+        if (!isGroupLocked(ch.group)) {
+            onFocusLiveChannel(ch)
+        }
     }
 
     val sidebarListState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val selectedCategoryFocus = remember { FocusRequester() }
+    val lockedCategoryFocus = remember { FocusRequester() }
     val firstVisibleCardFocus = remember { FocusRequester() }
     val firstVisibleSidebarFocus = remember { FocusRequester() }
     val searchFieldFocus = remember { FocusRequester() }
@@ -186,6 +204,22 @@ fun BrowseScreen(
     var searchCloseEpoch by remember(section) { mutableIntStateOf(0) }
     var handledSearchCloseEpoch by remember(section) { mutableIntStateOf(0) }
 
+    LaunchedEffect(selectedCategory, parentalPin, lockedCategories, unlockedCategoriesSession) {
+        if (focusedLiveChannel?.let { isGroupLocked(it.group) } == true) {
+            focusedLiveChannel = null
+        }
+        val isPlainCategory = selectedCategory != CAT_CONTINUE &&
+            selectedCategory != CAT_FAVORITES &&
+            selectedCategory != CAT_RECENT &&
+            selectedCategory != CAT_ALL
+        if (isPlainCategory && isGroupLocked(selectedCategory)) {
+            selectedCategory = defaultCategory()
+            lastFocusedItemKey = null
+            lastClickedCardKey = null
+            pendingReturnCardKey = null
+        }
+    }
+
     fun closeSearch() {
         searchOpen = false
         query = ""
@@ -194,13 +228,15 @@ fun BrowseScreen(
 
     fun selectCategory(category: String) {
         searchOpen = false
+        query = ""
         handledSearchCloseEpoch = searchCloseEpoch
+        pendingCancelledUnlockGroup = null
         selectedCategory = category
         categorySelectionEpoch++
     }
 
     val displayedChannels = remember(
-        sectionChannels,
+        allChannels,
         unlockedSectionChannels,
         continueChannels,
         favoriteChannels,
@@ -218,8 +254,10 @@ fun BrowseScreen(
                 CAT_CONTINUE -> continueChannels
                 CAT_FAVORITES -> favoriteChannels
                 CAT_RECENT -> recentChannels
-                CAT_ALL -> unlockedSectionChannels.distinctBy { PlaylistRepository.channelKey(it) }
-                else -> sectionChannels.filter { it.group == selectedCategory }
+                CAT_ALL -> allChannels
+                else -> unlockedSectionChannels
+                    .filter { it.group == selectedCategory }
+                    .distinctBy { channelItemKey(it) }
             }
         }
     }
@@ -388,6 +426,26 @@ fun BrowseScreen(
         requestFocusBounded { selectedCategoryFocus }
     }
 
+    LaunchedEffect(pinCancelEpoch) {
+        if (pinCancelEpoch == handledPinCancelEpoch) return@LaunchedEffect
+        handledPinCancelEpoch = pinCancelEpoch
+        val cancelledGroup = pendingCancelledUnlockGroup ?: return@LaunchedEffect
+        if (anyOverlayOpen || pendingUnlockGroup != null) return@LaunchedEffect
+        val offset = if (isPosterSection) 1 else 0
+        val groupIdx = groups.indexOf(cancelledGroup)
+        if (groupIdx >= 0) {
+            val targetIndex = 3 + offset + groupIdx
+            val visible = sidebarListState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex }
+            if (!visible) {
+                runCatching { sidebarListState.scrollToItem(targetIndex) }
+            }
+            requestFocusBounded { lockedCategoryFocus }
+        } else {
+            scrollSidebarToSelectedCategory()
+            requestFocusBounded { selectedCategoryFocus }
+        }
+    }
+
     fun sidebarItemModifier(sidebarIndex: Int, isSelectedCategory: Boolean): Modifier =
         Modifier
             .focusProperties {
@@ -466,7 +524,7 @@ fun BrowseScreen(
                     item(key = CAT_ALL) {
                         val isCat = selectedCategory == CAT_ALL
                         CategoryItem(
-                            label = strings.allLabel(unlockedSectionChannels.size),
+                            label = strings.allLabel(allChannels.size),
                             selected = !searchOpen && isCat,
                             onClick = { selectCategory(CAT_ALL) },
                             modifier = sidebarItemModifier(allIdx, isCat),
@@ -476,17 +534,20 @@ fun BrowseScreen(
                     itemsIndexed(groups, key = { _, grp -> grp }) { gIdx, grp ->
                         val isCat = selectedCategory == grp
                         val locked = isGroupLocked(grp)
+                        val isPinReturnTarget = grp == pendingCancelledUnlockGroup
                         CategoryItem(
                             label = if (locked) "🔒 $grp" else grp,
                             selected = !searchOpen && isCat,
                             onClick = {
                                 if (locked) {
+                                    pendingCancelledUnlockGroup = null
                                     pendingUnlockGroup = grp
                                 } else {
                                     selectCategory(grp)
                                 }
                             },
-                            modifier = sidebarItemModifier(baseGroupIdx + gIdx, isCat),
+                            modifier = sidebarItemModifier(baseGroupIdx + gIdx, isCat)
+                                .then(if (isPinReturnTarget) Modifier.focusRequester(lockedCategoryFocus) else Modifier),
                         )
                     }
                 }
@@ -511,7 +572,11 @@ fun BrowseScreen(
                         else -> "$selectedCategory (${displayedChannels.size})"
                     }
 
-                    val livePrograms = if (section == Section.LIVE) focusedLiveChannel?.let { epgMap[it.url] } else null
+                    val livePrograms = if (section == Section.LIVE) {
+                        focusedLiveChannel?.takeUnless { isGroupLocked(it.group) }?.let { epgMap[it.url] }
+                    } else {
+                        null
+                    }
                     val epgSubtitle = remember(livePrograms, focusedLiveChannel) {
                         if (livePrograms.isNullOrEmpty()) null
                         else {
@@ -597,6 +662,14 @@ fun BrowseScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(searchFieldFocus)
+                            .onPreviewKeyEvent { keyEvent ->
+                                if (hasCards && keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionDown) {
+                                    tryRequestFocus(targetGridFocus) ||
+                                        (targetGridFocus !== firstVisibleCardFocus && tryRequestFocus(firstVisibleCardFocus))
+                                } else {
+                                    false
+                                }
+                            }
                             .focusProperties {
                                 left = FocusRequester.Cancel
                                 down = if (hasCards) targetGridFocus else targetSidebarFocus
@@ -636,7 +709,7 @@ fun BrowseScreen(
                     ) {
                         itemsIndexed(
                             items = displayedChannels,
-                            key = { _, it -> "${it.section}_${it.name}_${it.url}_${it.seriesId}" },
+                            key = { _, it -> channelItemKey(it) },
                         ) { index, ch ->
                             val itemKey = channelItemKey(ch)
                             val cardKey = PlaylistRepository.channelKey(ch)
@@ -673,7 +746,7 @@ fun BrowseScreen(
                                 .onFocusChanged {
                                     if (it.isFocused) {
                                         lastFocusedItemKey = itemKey
-                                        if (!isPosterSection) focusedLiveChannel = ch
+                                        if (!isPosterSection && !isGroupLocked(ch.group)) focusedLiveChannel = ch
                                     }
                                 }
 
@@ -741,11 +814,16 @@ fun BrowseScreen(
                 strings = strings,
                 expectedPin = parentalPin,
                 onSuccess = {
+                    pendingCancelledUnlockGroup = null
                     onUnlockCategory(section, targetGroup)
                     selectCategory(targetGroup)
                     pendingUnlockGroup = null
                 },
-                onDismiss = { pendingUnlockGroup = null },
+                onDismiss = {
+                    pendingCancelledUnlockGroup = targetGroup
+                    pendingUnlockGroup = null
+                    pinCancelEpoch++
+                },
             )
         }
     }

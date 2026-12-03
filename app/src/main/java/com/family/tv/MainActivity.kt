@@ -1,8 +1,6 @@
 package com.family.tv
 
-import android.annotation.SuppressLint
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -17,19 +15,11 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.tv.material3.*
 import coil.Coil
-import coil.EventListener
 import coil.ImageLoader
-import coil.request.ErrorResult
-import coil.request.ImageRequest
 import com.family.tv.data.Section
 import com.family.tv.data.Source
 import com.family.tv.ui.*
 import okhttp3.OkHttpClient
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 class MainActivity : ComponentActivity() {
@@ -163,27 +153,15 @@ class MainActivity : ComponentActivity() {
                                 onSwitchSource = vm::closePlaylist,
                             )
                         }
-                        else -> SetupScreen(s, strings, vm::load)
+                        else -> SetupScreen(s, strings, vm::load, vm::forget)
                     }
                 }
             }
         }
     }
 
-    @SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
     private fun buildImageLoader(): ImageLoader {
-        val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
-            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        })
-        val sslContext = SSLContext.getInstance("TLS").apply {
-            init(null, trustAll, SecureRandom())
-        }
-
         val okHttp = OkHttpClient.Builder()
-            .sslSocketFactory(sslContext.socketFactory, trustAll[0] as X509TrustManager)
-            .hostnameVerifier { _, _ -> true }
             .addInterceptor { chain ->
                 chain.proceed(
                     chain.request().newBuilder()
@@ -195,11 +173,6 @@ class MainActivity : ComponentActivity() {
 
         return ImageLoader.Builder(this)
             .okHttpClient(okHttp)
-            .eventListener(object : EventListener {
-                override fun onError(request: ImageRequest, result: ErrorResult) {
-                    Log.w("CoilImg", "Failed: ${request.data} -> ${result.throwable.message}")
-                }
-            })
             .crossfade(true)
             .build()
     }

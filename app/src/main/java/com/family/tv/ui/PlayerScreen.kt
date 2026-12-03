@@ -131,6 +131,7 @@ fun PlayerScreen(
     val audioButtonFocus = remember { FocusRequester() }
     val subtitlesButtonFocus = remember { FocusRequester() }
     val playNowFocus = remember { FocusRequester() }
+    val retryButtonFocus = remember { FocusRequester() }
     var lastOpenedPicker by remember { mutableStateOf(ActivePicker.NONE) }
 
     val player = remember(channel.url) {
@@ -158,14 +159,16 @@ fun PlayerScreen(
     }
 
     // Auto-commit scrub preview 650ms after user stops holding Left/Right
-    LaunchedEffect(scrubTick) {
+    LaunchedEffect(scrubTick, scrubPreviewMs) {
         val target = scrubPreviewMs ?: return@LaunchedEffect
         delay(650)
-        player.seekTo(target)
-        positionMs = target
-        scrubPreviewMs = null
-        scrubStreak = 0
-        currentStepLabel = ""
+        if (scrubPreviewMs == target) {
+            player.seekTo(target)
+            positionMs = target
+            scrubPreviewMs = null
+            scrubStreak = 0
+            currentStepLabel = ""
+        }
     }
 
     // Periodically save VOD watch progress (for red progress bar & auto-resume)
@@ -181,11 +184,19 @@ fun PlayerScreen(
         }
     }
 
+    val upNextVisible = upNextCountdown != null && onPlayNextEpisode != null
+
+    // Focus Play Now once when the Up Next overlay becomes visible
+    LaunchedEffect(upNextVisible) {
+        if (upNextVisible) {
+            runCatching { playNowFocus.requestFocus() }
+        }
+    }
+
     // Auto-play next episode countdown timer
     LaunchedEffect(upNextCountdown) {
         val count = upNextCountdown ?: return@LaunchedEffect
         if (count > 0) {
-            runCatching { playNowFocus.requestFocus() }
             delay(1_000)
             upNextCountdown = count - 1
         } else {
@@ -216,12 +227,17 @@ fun PlayerScreen(
                     retries = 0
                     errorMessage = null
                     durationMs = player.duration.coerceAtLeast(0L)
-                } else if (state == Player.STATE_ENDED && !isLive) {
-                    val dur = player.duration
-                    if (dur > 0L) onSaveProgress?.invoke(dur, dur)
-                    if (onPlayNextEpisode != null && !upNextDismissed && upNextCountdown == null) {
-                        hudVisible = false
-                        upNextCountdown = 5
+                } else if (state == Player.STATE_ENDED) {
+                    if (isLive) {
+                        errorMessage = strings.liveStreamEnded
+                        hudVisible = true
+                    } else {
+                        val dur = player.duration
+                        if (dur > 0L) onSaveProgress?.invoke(dur, dur)
+                        if (onPlayNextEpisode != null && !upNextDismissed && upNextCountdown == null) {
+                            hudVisible = false
+                            upNextCountdown = 5
+                        }
                     }
                 }
             }
@@ -274,12 +290,20 @@ fun PlayerScreen(
         }
     }
 
-    // Focus the primary transport button whenever the HUD appears
+    // Focus the primary transport button whenever the HUD appears (or retry if an error is shown)
     LaunchedEffect(hudVisible) {
         if (hudVisible) {
-            runCatching { primaryControlFocus.requestFocus() }
+            val target = if (errorMessage != null) retryButtonFocus else primaryControlFocus
+            runCatching { target.requestFocus() }
         } else if (upNextCountdown == null) {
             runCatching { rootFocusRequester.requestFocus() }
+        }
+    }
+
+    // Focus the retry button once when an error/EOF overlay appears
+    LaunchedEffect(errorMessage) {
+        if (errorMessage != null) {
+            runCatching { retryButtonFocus.requestFocus() }
         }
     }
 
@@ -303,6 +327,7 @@ fun PlayerScreen(
         when {
             scrubPreviewMs != null -> {
                 scrubPreviewMs = null
+                scrubTick++
                 scrubStreak = 0
                 currentStepLabel = ""
             }
@@ -352,7 +377,7 @@ fun PlayerScreen(
                         KeyEvent.KEYCODE_DPAD_LEFT,
                         KeyEvent.KEYCODE_DPAD_RIGHT,
                         KeyEvent.KEYCODE_MENU -> {
-                            if (!hudVisible && upNextCountdown == null) {
+                            if (!hudVisible && upNextCountdown == null && errorMessage == null) {
                                 hudVisible = true
                                 return@onPreviewKeyEvent true
                             }
@@ -426,10 +451,20 @@ fun PlayerScreen(
                 )
                 Button(
                     onClick = {
+                        hudInteractionTick++
                         errorMessage = null
+                        if (player.playbackState == Player.STATE_ENDED || isLive) {
+                            player.seekToDefaultPosition()
+                        }
                         player.prepare()
                         player.playWhenReady = true
-                    }
+                        if (hudVisible) {
+                            runCatching { primaryControlFocus.requestFocus() }
+                        } else {
+                            runCatching { rootFocusRequester.requestFocus() }
+                        }
+                    },
+                    modifier = Modifier.focusRequester(retryButtonFocus),
                 ) {
                     Text(strings.retryNow)
                 }
@@ -643,6 +678,7 @@ fun PlayerScreen(
                                                     player.seekTo(target)
                                                     positionMs = target
                                                     scrubPreviewMs = null
+                                                    scrubTick++
                                                     scrubStreak = 0
                                                     currentStepLabel = ""
                                                     return@onPreviewKeyEvent true
@@ -708,7 +744,15 @@ fun PlayerScreen(
                         Button(
                             onClick = {
                                 hudInteractionTick++
-                                if (player.isPlaying) player.pause() else player.play()
+                                if (player.isPlaying) {
+                                    player.pause()
+                                } else {
+                                    if (player.playbackState == Player.STATE_ENDED) {
+                                        player.seekToDefaultPosition()
+                                        positionMs = 0L
+                                    }
+                                    player.play()
+                                }
                             },
                             modifier = Modifier.focusRequester(primaryControlFocus),
                         ) {

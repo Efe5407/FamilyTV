@@ -86,6 +86,7 @@ class AppStrings(val lang: AppLanguage) {
     // Player & Next Episode
     val liveBadge = if (tr) "CANLI" else "LIVE"
     val buffering = if (tr) "Yükleniyor..." else "Buffering..."
+    val liveStreamEnded = if (tr) "Canlı yayın sona erdi veya kesildi." else "Live stream ended or disconnected."
     val retryNow = if (tr) "Tekrar Dene" else "Retry Now"
     val pause = if (tr) "Duraklat" else "Pause"
     val play = if (tr) "Oynat" else "Play"
@@ -110,6 +111,8 @@ class AppStrings(val lang: AppLanguage) {
     val setupSubtitle = if (tr) "Kayıtlı bir liste seçin veya yeni Xtream / M3U kaynağı bağlayın." else "Select a saved playlist or connect a new Xtream / M3U source."
     val loadingPlaylist = if (tr) "Liste yükleniyor… (büyük hesaplar birkaç saniye sürebilir)" else "Loading playlist… (large accounts can take a few seconds)"
     val savedPlaylists = if (tr) "Kayıtlı Listeler" else "Saved Playlists"
+    val removeSavedPlaylist = if (tr) "Sil" else "Remove"
+    fun removeSavedPlaylistDesc(label: String) = if (tr) "$label kaynağını sil" else "Remove $label"
     val demoPlaylist = if (tr) "Demo Listesi (Çevrimdışı Test)" else "Demo Playlist (Offline Test)"
     val xtreamLogin = if (tr) "Xtream Codes Girişi" else "Xtream Codes Login"
     val serverLabel = if (tr) "Sunucu (http://adres:port)" else "Server (http://host:port)"
@@ -136,9 +139,9 @@ class AppStrings(val lang: AppLanguage) {
     val enabled = if (tr) "Açık" else "Enabled"
     val disabled = if (tr) "Kapalı" else "Disabled"
     val clearHistoryTitle = if (tr) "İzleme İlerlemesini Sıfırla" else "Reset Watch Progress"
-    val clearHistoryDesc = if (tr) "Filmler ve dizilerdeki kırmızı izleme çubuklarını ve kalınan süreleri temizle" else "Clear red progress bars and saved resume timestamps on movies and series"
+    val clearHistoryDesc = if (tr) "Son izlenenleri, kırmızı izleme çubuklarını ve film/dizilerdeki kalınan süreleri temizle" else "Clear Recently Watched, red progress bars, and saved resume timestamps on movies and series"
     val clearHistoryButton = if (tr) "Geçmişi Temizle" else "Clear History"
-    val clearedNotice = if (tr) "İzleme geçmişi temizlendi" else "Watch progress cleared"
+    val clearedNotice = if (tr) "İzleme geçmişi temizlendi" else "Watch history cleared"
 
     // App Updates
     val updateTitle = if (tr) "Uygulama Güncellemeleri" else "App Updates"

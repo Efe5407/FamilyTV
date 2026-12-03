@@ -8,24 +8,62 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
 import com.family.tv.data.Source
 
+private sealed interface PendingRemovalFocus {
+    val removed: Source
+
+    data class SourceItem(val source: Source, override val removed: Source) : PendingRemovalFocus
+    data class Demo(override val removed: Source) : PendingRemovalFocus
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun SetupScreen(state: UiState, strings: AppStrings, onLoad: (Source) -> Unit) {
+fun SetupScreen(
+    state: UiState,
+    strings: AppStrings,
+    onLoad: (Source) -> Unit,
+    onRemove: (Source) -> Unit = {},
+) {
     var url by remember { mutableStateOf("") }
     var host by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
+    val savedListScrollState = rememberScrollState()
+    val sourceFocusRequesters = remember { mutableMapOf<Source, FocusRequester>() }
+    val demoFocusRequester = remember { FocusRequester() }
+    var pendingRemovalFocus by remember { mutableStateOf<PendingRemovalFocus?>(null) }
+    var removalFocusToken by remember { mutableIntStateOf(0) }
+
+    SideEffect {
+        sourceFocusRequesters.keys.retainAll(state.saved.toSet())
+    }
+
+    LaunchedEffect(state.saved, removalFocusToken) {
+        val pending = pendingRemovalFocus ?: return@LaunchedEffect
+        if (pending.removed in state.saved) return@LaunchedEffect
+        val requester = when (pending) {
+            is PendingRemovalFocus.SourceItem -> sourceFocusRequesters[pending.source] ?: demoFocusRequester
+            is PendingRemovalFocus.Demo -> demoFocusRequester
+        }
+        runCatching { requester.requestFocus() }
+        pendingRemovalFocus = null
+    }
 
     Row(
         modifier = Modifier
@@ -39,6 +77,7 @@ fun SetupScreen(state: UiState, strings: AppStrings, onLoad: (Source) -> Unit) {
                 .weight(1f)
                 .fillMaxHeight()
                 .background(Color(0xFF151821), RoundedCornerShape(20.dp))
+                .verticalScroll(savedListScrollState)
                 .padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -72,13 +111,55 @@ fun SetupScreen(state: UiState, strings: AppStrings, onLoad: (Source) -> Unit) {
             Spacer(Modifier.height(4.dp))
             Text(strings.savedPlaylists, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
 
-            state.saved.forEach { s ->
-                Button(onClick = { onLoad(s) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(s.label(), maxLines = 1)
+            state.saved.forEachIndexed { index, s ->
+                key(s) {
+                    val loadFocusRequester = sourceFocusRequesters.getOrPut(s) { FocusRequester() }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = { onLoad(s) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(loadFocusRequester),
+                        ) {
+                            Text(s.label(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val remaining = state.saved.filterNot { it == s }
+                                pendingRemovalFocus = when {
+                                    remaining.isEmpty() -> PendingRemovalFocus.Demo(removed = s)
+                                    index < remaining.size -> PendingRemovalFocus.SourceItem(
+                                        source = remaining[index],
+                                        removed = s,
+                                    )
+                                    else -> PendingRemovalFocus.SourceItem(
+                                        source = remaining.last(),
+                                        removed = s,
+                                    )
+                                }
+                                removalFocusToken += 1
+                                onRemove(s)
+                            },
+                            modifier = Modifier.semantics {
+                                contentDescription = strings.removeSavedPlaylistDesc(s.label())
+                            },
+                        ) {
+                            Text(strings.removeSavedPlaylist, maxLines = 1)
+                        }
+                    }
                 }
             }
 
-            OutlinedButton(onClick = { onLoad(Source.Demo) }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = { onLoad(Source.Demo) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(demoFocusRequester),
+            ) {
                 Text(strings.demoPlaylist)
             }
         }

@@ -1,13 +1,16 @@
 package com.family.tv.data
 
 import android.util.Base64
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.net.URI
 import java.net.URLEncoder
@@ -29,6 +32,8 @@ data class EpgProgram(
     val title: String,
     val startTime: String,
     val endTime: String,
+    val startEpochMs: Long? = null,
+    val endEpochMs: Long? = null,
 )
 
 class XtreamClient(
@@ -42,14 +47,46 @@ class XtreamClient(
     }
 
     private val base: String = normalize(host)
+    private val baseScheme: String = base.substringBefore("://", "http")
 
     private fun normalize(h: String): String {
         var s = h.trim()
-        if (!s.startsWith("http://") && !s.startsWith("https://")) s = "http://$s"
-        return runCatching { URI(s).let { "${it.scheme}://${it.authority}" } }.getOrDefault(s.trimEnd('/'))
+        if (!s.startsWith("http://", ignoreCase = true) && !s.startsWith("https://", ignoreCase = true)) {
+            s = "http://$s"
+        }
+        return runCatching {
+            val uri = URI(s)
+            val scheme = uri.scheme?.lowercase() ?: "http"
+            val authority = uri.rawAuthority?.takeIf { it.isNotBlank() }
+                ?: error("Missing authority")
+            "$scheme://$authority"
+        }.getOrElse {
+            val schemeEnd = s.indexOf("://")
+            if (schemeEnd > 0) {
+                s.substring(0, schemeEnd).lowercase() + s.substring(schemeEnd).trimEnd('/')
+            } else {
+                s.trimEnd('/')
+            }
+        }
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun playbackUrl(kind: String, fileSegment: String): String {
+        val parsed = base.toHttpUrlOrNull()
+        if (parsed != null) {
+            return parsed.newBuilder()
+                .addPathSegment(kind)
+                .addPathSegment(user)
+                .addPathSegment(pass)
+                .addPathSegment(fileSegment)
+                .build()
+                .toString()
+        }
+        val encUser = enc(user).replace("+", "%20")
+        val encPass = enc(pass).replace("+", "%20")
+        return "$base/$kind/$encUser/$encPass/$fileSegment"
+    }
 
     private fun api(action: String? = null, extra: String = ""): String =
         "$base/player_api.php?username=${enc(user)}&password=${enc(pass)}" +
@@ -63,8 +100,19 @@ class XtreamClient(
         }
     }
 
-    private fun array(text: String): JSONArray =
-        if (text.trimStart().startsWith("[")) JSONArray(text) else JSONArray()
+    private fun array(text: String): JSONArray {
+        val arr = try {
+            JSONArray(text)
+        } catch (_: JSONException) {
+            error("Unexpected Xtream catalog response")
+        }
+        for (i in 0 until arr.length()) {
+            if (arr.optJSONObject(i) == null) {
+                error("Unexpected Xtream catalog response")
+            }
+        }
+        return arr
+    }
 
     private fun JSONObject.str(k: String): String? =
         if (isNull(k)) null else optString(k).trim().takeIf { it.isNotBlank() && it != "null" }
@@ -72,8 +120,8 @@ class XtreamClient(
     private fun JSONObject.img(vararg keys: String): String? {
         val raw = keys.firstNotNullOfOrNull { str(it) } ?: return null
         return when {
-            raw.startsWith("http://") || raw.startsWith("https://") -> raw
-            raw.startsWith("//") -> "http:$raw"
+            raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) -> raw
+            raw.startsWith("//") -> "$baseScheme:$raw"
             raw.startsWith("/") -> "$base$raw"
             else -> "$base/$raw"
         }
@@ -116,7 +164,7 @@ class XtreamClient(
             Channel(
                 name = o.optString("name"),
                 group = cats[o.optString("category_id")] ?: "Other",
-                url = "$base/live/$user/$pass/${o.optString("stream_id")}.$LIVE_EXT",
+                url = playbackUrl("live", "${o.optString("stream_id")}.$LIVE_EXT"),
                 logo = o.img("stream_icon", "cover"),
                 tvgId = o.str("epg_channel_id"),
                 section = Section.LIVE,
@@ -132,7 +180,7 @@ class XtreamClient(
             Channel(
                 name = o.optString("name"),
                 group = cats[o.optString("category_id")] ?: "Other",
-                url = "$base/movie/$user/$pass/${o.optString("stream_id")}.${o.str("container_extension") ?: "mp4"}",
+                url = playbackUrl("movie", "${o.optString("stream_id")}.${o.str("container_extension") ?: "mp4"}"),
                 logo = o.img("stream_icon", "cover", "movie_image"),
                 tvgId = null,
                 section = Section.MOVIES,
@@ -157,20 +205,38 @@ class XtreamClient(
         }
     }
 
+    private inline fun <T> catchSectionFailure(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        Result.failure(t)
+    }
+
     suspend fun loadAll(): List<Channel> = withContext(Dispatchers.IO) {
         authenticate()
         val results = listOf(
-            async { runCatching { live() } },
-            async { runCatching { movies() } },
-            async { runCatching { series() } },
+            async { catchSectionFailure { live() } },
+            async { catchSectionFailure { movies() } },
+            async { catchSectionFailure { series() } },
         ).awaitAll()
-        if (results.all { it.isFailure }) throw results.first().exceptionOrNull()!!
-        results.flatMap { it.getOrDefault(emptyList()) }
+        results.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+        results.flatMap { it.getOrThrow() }
     }
 
-    fun vodInfo(vodId: Int): VodInfo? = runCatching {
+    private fun parseEpochMs(o: JSONObject, vararg keys: String): Long? {
+        for (k in keys) {
+            val raw = o.str(k) ?: continue
+            val num = raw.toLongOrNull() ?: continue
+            if (num <= 0L) continue
+            return if (num >= 1_000_000_000_000L) num else num * 1000L
+        }
+        return null
+    }
+
+    fun vodInfo(vodId: Int): VodInfo? = try {
         val root = JSONObject(get(api("get_vod_info", "&vod_id=$vodId")))
-        val info = root.optJSONObject("info") ?: return@runCatching null
+        val info = root.optJSONObject("info") ?: return null
         val release = info.str("releasedate") ?: info.str("releaseDate")
         VodInfo(
             plot = info.str("plot") ?: info.str("description"),
@@ -179,11 +245,15 @@ class XtreamClient(
             duration = info.str("duration"),
             genre = info.str("genre"),
         )
-    }.getOrNull()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    }
 
-    fun shortEpg(streamId: Int): List<EpgProgram> = runCatching {
+    fun shortEpg(streamId: Int): List<EpgProgram> = try {
         val root = JSONObject(get(api("get_short_epg", "&stream_id=$streamId&limit=2")))
-        val listings = root.optJSONArray("epg_listings") ?: return@runCatching emptyList()
+        val listings = root.optJSONArray("epg_listings") ?: return emptyList()
         List(listings.length()) { i ->
             val o = listings.getJSONObject(i)
             val startRaw = o.str("start") ?: ""
@@ -194,9 +264,15 @@ class XtreamClient(
                 title = decodeEpgText(o.str("title")),
                 startTime = startShort,
                 endTime = endShort,
+                startEpochMs = parseEpochMs(o, "start_timestamp"),
+                endEpochMs = parseEpochMs(o, "stop_timestamp", "end_timestamp"),
             )
         }.filter { it.title.isNotBlank() }
-    }.getOrDefault(emptyList())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        emptyList()
+    }
 
     fun seriesDetails(seriesId: Int): SeriesDetails {
         val j = JSONObject(get(api("get_series_info", "&series_id=$seriesId")))
@@ -221,7 +297,7 @@ class XtreamClient(
                     season = season,
                     number = num,
                     title = o.str("title") ?: "Episode $num",
-                    url = "$base/series/$user/$pass/${o.optString("id")}.${o.str("container_extension") ?: "mp4"}",
+                    url = playbackUrl("series", "${o.optString("id")}.${o.str("container_extension") ?: "mp4"}"),
                 )
             }
         }
