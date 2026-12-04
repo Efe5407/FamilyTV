@@ -1147,7 +1147,7 @@ class PlaybackRegressionTest {
         assertEquals("Expected exactly one PlayerView in initial preview", 1, countPlayerViews())
         val initialPlayer = onPlayer { it }
 
-        // DPAD_DOWN -> focuses second same-URL alias row and tunes currentChannel to the alias.
+        // DPAD_DOWN -> focuses second same-URL alias row without tuning away from primary until OK.
         dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN)
         waitUntilBounded(
             timeoutMs = 2_000L,
@@ -1156,27 +1156,25 @@ class PlaybackRegressionTest {
         ) { isMatcherFocused(secondRowMatcher) }
         composeRule.onNode(secondRowMatcher).assertIsDisplayed().assertIsFocused()
         composeRule.onNode(firstRowMatcher).assertIsNotFocused()
+        composeRule.waitForIdle()
 
-        waitUntilBounded(
-            timeoutMs = 1_500L,
-            pollIntervalMs = 25L,
-            failureMessage = {
-                "Expected focusing same-URL alias '${secondAliasChannel.name}' to invoke onTuneChannel and update currentChannel (actual=${currentChannel.name}, tuned=${tunedChannels.map { it.name }})"
-            },
-        ) { currentChannel == secondAliasChannel }
         assertEquals(
-            "Expected currentChannel to update to second same-URL alias",
-            secondAliasChannel,
+            "Expected DPAD_DOWN highlight move to keep primary channel playing until OK",
+            firstChannel,
             currentChannel,
         )
-        assertEquals("Expected single PlayerView after tuning same-URL alias", 1, countPlayerViews())
+        assertTrue(
+            "Expected DPAD_DOWN highlight move not to invoke onTuneChannel before OK, actual=${tunedChannels.map { it.name }}",
+            tunedChannels.isEmpty(),
+        )
+        assertEquals("Expected single PlayerView after preview DPAD_DOWN", 1, countPlayerViews())
         assertSame(
-            "Expected identical Player instance across same-URL alias tune",
+            "Expected identical Player instance after preview DPAD_DOWN",
             initialPlayer,
             onPlayer { it },
         )
 
-        // DPAD_CENTER -> fullscreen on second alias with single PlayerView and identical Player.
+        // DPAD_CENTER -> confirms second alias and enters fullscreen with single PlayerView and identical Player.
         dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
         waitUntilBounded(
             timeoutMs = 2_000L,
@@ -1184,9 +1182,13 @@ class PlaybackRegressionTest {
             failureMessage = { "Expected DPAD_CENTER on focused second alias row to enter fullscreen" },
         ) { isFullscreen && !nodeExists(hasTestTag("live_preview")) }
         assertEquals(
-            "Expected currentChannel to remain second alias in fullscreen",
+            "Expected DPAD_CENTER to confirm second alias as currentChannel in fullscreen",
             secondAliasChannel,
             currentChannel,
+        )
+        assertTrue(
+            "Expected OK confirmation to enter fullscreen without focus-tune callbacks, actual=${tunedChannels.map { it.name }}",
+            tunedChannels.isEmpty(),
         )
         assertEquals("Expected single PlayerView in fullscreen", 1, countPlayerViews())
         assertSame(

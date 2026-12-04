@@ -196,6 +196,7 @@ class LivePreviewRegressionTest {
 
         val betaKey = PlaylistRepository.channelKey(requireChannel(vm, BETA_NAME))
         val gamma = requireChannel(vm, GAMMA_NAME)
+        val gammaKey = PlaylistRepository.channelKey(gamma)
 
         // Open Live section -> ordinary News category with Alpha and Gamma only.
         focusAndPressCenter(hasText(strings.sectionTitle(Section.LIVE)) and hasClickAction(), "Home -> Live TV")
@@ -220,28 +221,95 @@ class LivePreviewRegressionTest {
         waitUntilWithDiagnostics("Alpha EPG title '$ALPHA_EPG_TITLE' to appear in News preview") {
             composeRule.onAllNodes(previewTextMatcher(ALPHA_EPG_TITLE)).fetchSemanticsNodes().isNotEmpty()
         }
+        val epgCountBeforePreviewNav = server.completedCount("get_short_epg")
 
-        // Preview DPAD_DOWN tunes Gamma and stays in preview (no EPG for Gamma).
+        // Preview DPAD_DOWN moves focus only; OK confirms Gamma before tuning.
         assertNodeFocused(previewRowMatcher(ALPHA_NAME), "News preview list -> Alpha News")
-        val expectedGammaEpgCompleted = server.completedCount("get_short_epg") + 1
         sendKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        awaitNowPlaying(vm, GAMMA_NAME, forbiddenName = BETA_NAME, reason = "preview DPAD_DOWN tuning Gamma")
         assertNodeFocused(previewRowMatcher(GAMMA_NAME), "News preview list -> Gamma News")
+        assertEquals(
+            "Preview DPAD_DOWN must not tune Gamma before OK",
+            ALPHA_NAME,
+            vm.state.value.nowPlaying?.name,
+        )
+        assertFalse(
+            "Preview DPAD_DOWN must not record Gamma in recent history before OK",
+            gammaKey in vm.state.value.recent,
+        )
+        assertFalse(
+            "Preview DPAD_DOWN must not publish Gamma EPG before OK",
+            vm.state.value.epgMap.containsKey(gamma.url),
+        )
+        assertEquals(
+            "Preview DPAD_DOWN must not request Gamma EPG before OK",
+            epgCountBeforePreviewNav,
+            server.completedCount("get_short_epg"),
+        )
         assertTrue(
             "Preview root '$TAG_LIVE_PREVIEW' must stay visible after preview DPAD_DOWN",
             composeRule.onAllNodesWithTag(TAG_LIVE_PREVIEW).fetchSemanticsNodes().isNotEmpty(),
         )
+        waitUntilWithDiagnostics("Alpha guide to remain displayed before Gamma confirmation") {
+            composeRule.onAllNodes(previewTextMatcher(ALPHA_EPG_TITLE)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Preview DPAD_UP back to Alpha and DPAD_DOWN back to Gamma keep Alpha playing and guide untouched.
+        sendKey(KeyEvent.KEYCODE_DPAD_UP)
+        assertNodeFocused(previewRowMatcher(ALPHA_NAME), "News preview list -> Alpha News after DPAD_UP")
+        assertEquals(
+            "Preview DPAD_UP back to Alpha must keep Alpha playing",
+            ALPHA_NAME,
+            vm.state.value.nowPlaying?.name,
+        )
+        assertFalse(
+            "Preview DPAD_UP must not record Gamma in recent history before OK",
+            gammaKey in vm.state.value.recent,
+        )
+
+        sendKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertNodeFocused(previewRowMatcher(GAMMA_NAME), "News preview list -> Gamma News after second DPAD_DOWN")
+        assertEquals(
+            "Preview traversal back to Gamma must keep Alpha playing until OK",
+            ALPHA_NAME,
+            vm.state.value.nowPlaying?.name,
+        )
+        assertFalse(
+            "Preview traversal must not record Gamma in recent history before OK",
+            gammaKey in vm.state.value.recent,
+        )
+        assertFalse(
+            "Preview traversal must not publish Gamma EPG before OK",
+            vm.state.value.epgMap.containsKey(gamma.url),
+        )
+        assertEquals(
+            "Preview traversal must not request Gamma EPG before OK",
+            epgCountBeforePreviewNav,
+            server.completedCount("get_short_epg"),
+        )
+        assertTrue(
+            "Alpha guide must remain displayed while traversing preview before OK",
+            composeRule.onAllNodes(previewTextMatcher(ALPHA_EPG_TITLE)).fetchSemanticsNodes().isNotEmpty(),
+        )
+
+        // OK confirms the focused Gamma row and enters fullscreen.
+        val expectedGammaEpgCompleted = server.completedCount("get_short_epg") + 1
+        sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        awaitFullscreenPlaying(vm, GAMMA_NAME, "confirming Gamma from News preview")
         assertTrue(
             "Expected Gamma get_short_epg request to complete",
             server.awaitActionCompleted("get_short_epg", minCount = expectedGammaEpgCompleted),
         )
-        waitUntilWithDiagnostics("Gamma EPG result to be published in epgMap") {
+        waitUntilWithDiagnostics("Gamma EPG result to be published in epgMap after OK") {
             vm.state.value.epgMap.containsKey(gamma.url)
         }
         assertTrue(
             "Gamma News should have empty published EPG entries",
             vm.state.value.epgMap.getValue(gamma.url).isEmpty(),
         )
+
+        // Return to preview to verify the confirmed Gamma guide is rendered.
+        sendKey(KeyEvent.KEYCODE_BACK)
+        awaitPreviewVisible("returning to preview after confirming Gamma")
         waitUntilWithDiagnostics("empty-guide placeholder '${strings.noGuideAvailable}' to appear in preview") {
             runCatching {
                 composeRule.onNode(previewTextMatcher(strings.noGuideAvailable)).assertIsDisplayed()
@@ -254,7 +322,7 @@ class LivePreviewRegressionTest {
             composeRule.onAllNodes(hasText(BETA_EPG_TITLE, substring = true)).fetchSemanticsNodes().isEmpty(),
         )
 
-        // OK (DPAD_CENTER) -> fullscreen on Gamma.
+        // OK again -> fullscreen on the already confirmed Gamma channel.
         sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
         awaitFullscreenPlaying(vm, GAMMA_NAME, "entering fullscreen on Gamma from News preview")
 

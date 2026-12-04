@@ -171,9 +171,6 @@ fun LiveTvScreen(
                                     .focusRequester(rowFocus)
                                     .onFocusChanged { state ->
                                         isFocused = state.isFocused
-                                        if (state.isFocused && rowKey != currentRowKey) {
-                                            onTuneChannel(ch)
-                                        }
                                     },
                                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
                                 colors = ClickableSurfaceDefaults.colors(

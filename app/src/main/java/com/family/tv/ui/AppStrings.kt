@@ -55,7 +55,7 @@ class AppStrings(val lang: AppLanguage) {
     val noItems = if (tr) "Bu kategoride içerik yok" else "No items in this category"
     val nowPlayingTag = if (tr) "Şu an" else "Now"
     val upNextTag = if (tr) "Sonra" else "Next"
-    val livePreviewHint = if (tr) "Yukarı/Aşağı: Kanal • OK: Tam ekran • Geri: Liste" else "Up/Down: Channel • OK: Fullscreen • Back: Browse"
+    val livePreviewHint = if (tr) "Yukarı/Aşağı: Gezin • OK: Seç / Tam ekran • Geri: Liste" else "Up/Down: Browse • OK: Select / Fullscreen • Back: List"
     val noGuideAvailable = if (tr) "Bu kanal için yayın akışı bilgisi yok." else "No program guide available for this channel."
     val pressOkFullscreen = if (tr) "Tam ekran için OK" else "OK: Fullscreen"
 
