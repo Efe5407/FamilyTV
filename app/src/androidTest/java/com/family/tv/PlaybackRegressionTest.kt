@@ -21,6 +21,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -37,13 +39,17 @@ import com.family.tv.data.AppLanguage
 import com.family.tv.data.Channel
 import com.family.tv.data.Episode
 import com.family.tv.data.Section
+import com.family.tv.data.SubtitleSize
 import com.family.tv.data.WatchProgress
 import com.family.tv.ui.AppStrings
 import com.family.tv.ui.EpisodesScreen
+import com.family.tv.ui.LivePlaybackSession
+import com.family.tv.ui.LiveTvScreen
 import com.family.tv.ui.PlayerScreen
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -614,6 +620,643 @@ class PlaybackRegressionTest {
         assertTrue("No episode should be played on empty list", played.isEmpty())
     }
 
+    // ---- Live fullscreen Up/Down switching & HUD transport controls ----
+
+    @Test
+    fun liveFullscreen_dpadUpDown_switchesPrevNextWhenHudVisibleAndHidden_andRespectsPickers() {
+        val server = startMediaServer()
+        val switches = CopyOnWriteArrayList<Int>()
+        mountPlayerWithSwitchCallback(
+            url = server.url("/live-updown.mp4"),
+            section = Section.LIVE,
+            onSwitchChannel = { delta -> switches.add(delta) },
+        )
+
+        waitForPlayerReadyWithDuration()
+        ensureHudPrimaryButtonFocused(expectedLabel = strings.pause)
+
+        // HUD visible: Up -> -1 (previous), Down -> +1 (next).
+        dispatchKey(KeyEvent.KEYCODE_DPAD_UP)
+        dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = {
+                "Expected Live HUD-visible DPAD_UP then DPAD_DOWN to invoke onSwitchChannel(-1, +1), actual=${switches.toList()}"
+            },
+        ) { switches.size >= 2 }
+        assertEquals(
+            "Expected exact Live HUD-visible switch sequence [-1, +1]",
+            listOf(-1, 1),
+            switches.toList(),
+        )
+
+        // Auto-hide HUD and verify root-focused hidden HUD still switches Up -> -1, Down -> +1.
+        switches.clear()
+        withManualComposeClock {
+            composeRule.mainClock.advanceTimeBy(5_000L)
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+        }
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Live HUD to auto-hide before hidden-HUD channel switch check" },
+        ) { !nodeExists(hasText(strings.pause)) && !nodeExists(hasText(strings.play)) }
+
+        dispatchKey(KeyEvent.KEYCODE_DPAD_UP)
+        dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = {
+                "Expected Live HUD-hidden DPAD_UP then DPAD_DOWN to invoke onSwitchChannel(-1, +1), actual=${switches.toList()}"
+            },
+        ) { switches.size >= 2 }
+        assertEquals(
+            "Expected exact Live HUD-hidden switch sequence [-1, +1]",
+            listOf(-1, 1),
+            switches.toList(),
+        )
+
+        // Wake HUD and verify active Audio picker consumes Up/Down without switching channels.
+        ensureHudPrimaryButtonFocused(expectedLabel = strings.pause)
+        val audioMatcher = hasText("Audio:", substring = true)
+        composeRule.onNode(audioMatcher).performSemanticsAction(SemanticsActions.RequestFocus)
+        waitUntilBounded(
+            timeoutMs = 1_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Audio button to gain focus in Live HUD" },
+        ) { isMatcherFocused(audioMatcher) }
+        dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Audio picker drawer to open" },
+        ) { nodeExists(hasText(strings.selectAudio)) }
+
+        switches.clear()
+        dispatchKey(KeyEvent.KEYCODE_DPAD_UP)
+        composeRule.waitForIdle()
+        dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(strings.selectAudio).assertIsDisplayed()
+        assertTrue(
+            "DPAD Up/Down must not switch channels while Audio picker is active, actual=${switches.toList()}",
+            switches.isEmpty(),
+        )
+
+        triggerBack()
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Back to close Audio picker drawer" },
+        ) { !nodeExists(hasText(strings.selectAudio)) }
+
+        // Open Subtitles picker and verify Up/Down navigate drawer controls without switching channels.
+        val subtitlesMatcher = hasText("Subtitles:", substring = true)
+        composeRule.onNode(subtitlesMatcher).performSemanticsAction(SemanticsActions.RequestFocus)
+        waitUntilBounded(
+            timeoutMs = 1_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Subtitles button to gain focus in Live HUD" },
+        ) { isMatcherFocused(subtitlesMatcher) }
+        dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Subtitles picker drawer to open" },
+        ) { nodeExists(hasText(strings.selectSubtitles)) }
+
+        val offOptionMatcher = hasText("✓ ${strings.off}")
+        composeRule.onNode(offOptionMatcher).performSemanticsAction(SemanticsActions.RequestFocus)
+        waitUntilBounded(
+            timeoutMs = 1_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Off option in Subtitles picker to gain focus" },
+        ) { isMatcherFocused(offOptionMatcher) }
+
+        switches.clear()
+        dispatchKey(KeyEvent.KEYCODE_DPAD_UP)
+        waitUntilBounded(
+            timeoutMs = 1_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected DPAD_UP inside Subtitles picker to navigate focus to Close" },
+        ) { isNodeFocused(strings.close) }
+
+        dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        waitUntilBounded(
+            timeoutMs = 1_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected DPAD_DOWN inside Subtitles picker to navigate focus back to Off" },
+        ) { isMatcherFocused(offOptionMatcher) }
+
+        composeRule.onNodeWithText(strings.selectSubtitles).assertIsDisplayed()
+        assertTrue(
+            "DPAD Up/Down must not switch channels while Subtitles picker is active, actual=${switches.toList()}",
+            switches.isEmpty(),
+        )
+    }
+
+    @Test
+    fun liveFullscreen_prevNextChannelButtonsAbsent_pauseAudioSubtitlesUsable() {
+        val server = startMediaServer()
+        val switches = CopyOnWriteArrayList<Int>()
+        mountPlayerWithSwitchCallback(
+            url = server.url("/live-controls.mp4"),
+            section = Section.LIVE,
+            onSwitchChannel = { delta -> switches.add(delta) },
+        )
+
+        waitForPlayerReadyWithDuration()
+        ensureHudPrimaryButtonFocused(expectedLabel = strings.pause)
+
+        // Prev Ch / Next Ch transport buttons must be absent in Live HUD.
+        assertTrue(
+            "Previous channel transport button '${strings.prevCh}' must be absent for Live",
+            !nodeExists(hasText(strings.prevCh)),
+        )
+        assertTrue(
+            "Next channel transport button '${strings.nextCh}' must be absent for Live",
+            !nodeExists(hasText(strings.nextCh)),
+        )
+
+        // Pause/Play transport remains usable.
+        composeRule.onNodeWithText(strings.pause).assertIsDisplayed().assertIsFocused()
+        dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 30L,
+            failureMessage = { "Expected Pause button to pause Live playback" },
+        ) { onPlayer { !it.playWhenReady } && nodeExists(hasText(strings.play)) }
+
+        dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 30L,
+            failureMessage = { "Expected Play button to resume Live playback" },
+        ) { onPlayer { it.playWhenReady } && nodeExists(hasText(strings.pause)) }
+
+        // Audio picker remains usable.
+        val audioMatcher = hasText("Audio:", substring = true)
+        composeRule.onNode(audioMatcher).assertIsDisplayed()
+        composeRule.onNode(audioMatcher).performSemanticsAction(SemanticsActions.RequestFocus)
+        waitUntilBounded(
+            timeoutMs = 1_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Audio button to accept focus in Live HUD" },
+        ) { isMatcherFocused(audioMatcher) }
+        dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Audio button to open Audio track picker" },
+        ) { nodeExists(hasText(strings.selectAudio)) }
+        triggerBack()
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Back to close Audio track picker" },
+        ) { !nodeExists(hasText(strings.selectAudio)) }
+
+        // Subtitles picker remains usable.
+        val subtitlesMatcher = hasText("Subtitles:", substring = true)
+        composeRule.onNode(subtitlesMatcher).assertIsDisplayed()
+        composeRule.onNode(subtitlesMatcher).performSemanticsAction(SemanticsActions.RequestFocus)
+        waitUntilBounded(
+            timeoutMs = 1_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Subtitles button to accept focus in Live HUD" },
+        ) { isMatcherFocused(subtitlesMatcher) }
+        dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Subtitles button to open Subtitles picker" },
+        ) { nodeExists(hasText(strings.selectSubtitles)) }
+        triggerBack()
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Back to close Subtitles picker" },
+        ) { !nodeExists(hasText(strings.selectSubtitles)) }
+    }
+
+    @Test
+    fun vodPlayer_dpadUpDown_doesNotSwitchChannelsWhenHudVisibleOrHidden() {
+        val server = startMediaServer()
+        val switches = CopyOnWriteArrayList<Int>()
+        mountPlayerWithSwitchCallback(
+            url = server.url("/vod-no-switch.mp4"),
+            section = Section.MOVIES,
+            onSwitchChannel = { delta -> switches.add(delta) },
+        )
+
+        preparePausedVodAt(targetMs = 5_000L)
+
+        // HUD visible: Up moves to scrubber, Down returns to Play; never calls onSwitchChannel.
+        focusScrubberFromHud()
+        dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        waitUntilBounded(
+            timeoutMs = 1_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected DPAD_DOWN from VOD scrubber to return focus to Play" },
+        ) { isNodeFocused(strings.play) }
+        assertTrue(
+            "VOD HUD-visible DPAD Up/Down must not invoke onSwitchChannel, actual=${switches.toList()}",
+            switches.isEmpty(),
+        )
+
+        // HUD hidden: Up wakes HUD rather than switching channels.
+        withManualComposeClock {
+            composeRule.mainClock.advanceTimeBy(5_000L)
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+        }
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected VOD HUD to auto-hide" },
+        ) { !nodeExists(hasText(strings.play)) }
+
+        dispatchKey(KeyEvent.KEYCODE_DPAD_UP)
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected DPAD_UP on hidden VOD HUD to reveal HUD" },
+        ) { nodeExists(hasText(strings.play)) }
+
+        // Hide again and verify Down also wakes HUD rather than switching channels.
+        withManualComposeClock {
+            composeRule.mainClock.advanceTimeBy(5_000L)
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+        }
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected VOD HUD to auto-hide before DPAD_DOWN check" },
+        ) { !nodeExists(hasText(strings.play)) }
+
+        dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected DPAD_DOWN on hidden VOD HUD to reveal HUD" },
+        ) { nodeExists(hasText(strings.play)) }
+
+        assertTrue(
+            "VOD DPAD Up/Down must never invoke onSwitchChannel, actual=${switches.toList()}",
+            switches.isEmpty(),
+        )
+    }
+
+    // ---- Live preview <-> fullscreen player continuity ----
+
+    @Test
+    fun liveTvScreen_previewToFullscreenAndBack_preservesSinglePlayerInstancePositionAndFocus() {
+        val server = startMediaServer()
+        val channel = Channel(
+            name = "Live Continuity Channel",
+            group = "News",
+            url = server.url("/live-preview-fullscreen.mp4"),
+            logo = null,
+            tvgId = null,
+            section = Section.LIVE,
+        )
+        var isFullscreen by mutableStateOf(false)
+        val backInPreviewCalls = AtomicInteger(0)
+
+        setTvContent {
+            LiveTvScreen(
+                session = LivePlaybackSession(
+                    channels = listOf(channel),
+                    listTitle = "News",
+                    isFullscreen = isFullscreen,
+                ),
+                currentChannel = channel,
+                epgMap = emptyMap(),
+                strings = strings,
+                subtitleSize = SubtitleSize.NORMAL,
+                onSetSubtitleSize = {},
+                onTuneChannel = {},
+                onEnterFullscreen = { isFullscreen = true },
+                onSwitchChannel = {},
+                onBack = {
+                    if (isFullscreen) {
+                        isFullscreen = false
+                    } else {
+                        backInPreviewCalls.incrementAndGet()
+                    }
+                },
+            )
+        }
+
+        val previewRowMatcher = hasText(channel.name) and hasClickAction()
+
+        // Initial preview: real player STATE_READY with advancing position, single PlayerView, and focused row.
+        waitForPlayerReadyWithDuration()
+        waitUntilBounded(
+            timeoutMs = 3_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected initial LiveTvScreen preview to show channel row and focus it" },
+        ) {
+            nodeExists(hasTestTag("live_preview")) &&
+                nodeExists(previewRowMatcher) &&
+                isMatcherFocused(previewRowMatcher)
+        }
+        composeRule.onNode(previewRowMatcher).assertIsDisplayed().assertIsFocused()
+
+        assertEquals("Expected exactly one PlayerView in initial preview", 1, countPlayerViews())
+        val initialPlayer = onPlayer { it }
+
+        waitUntilBounded(
+            timeoutMs = 3_000L,
+            pollIntervalMs = 30L,
+            failureMessage = { "Expected initial preview player to be playing with positive position" },
+        ) {
+            onPlayer { it.playbackState == Player.STATE_READY && it.isPlaying && it.currentPosition >= 300L }
+        }
+        val firstPreviewPos = onPlayer { it.currentPosition }
+        waitUntilBounded(
+            timeoutMs = 3_000L,
+            pollIntervalMs = 30L,
+            failureMessage = { "Expected initial preview playback position to advance beyond ${firstPreviewPos}ms" },
+        ) {
+            onPlayer { it.playbackState == Player.STATE_READY && it.isPlaying && it.currentPosition >= firstPreviewPos + 150L }
+        }
+        val posBeforeFullscreen = onPlayer { it.currentPosition }
+
+        // Focused row DPAD_CENTER -> fullscreen: identical Player instance, single PlayerView, still playing, position not reset.
+        dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected DPAD_CENTER on focused preview row to enter fullscreen" },
+        ) { isFullscreen && !nodeExists(hasTestTag("live_preview")) }
+
+        assertEquals("Expected exactly one PlayerView in fullscreen", 1, countPlayerViews())
+        val fullscreenPlayer = onPlayer { it }
+        assertSame(
+            "Expected identical Player instance across preview -> fullscreen",
+            initialPlayer,
+            fullscreenPlayer,
+        )
+        assertTrue(
+            "Expected player to remain STATE_READY and playing in fullscreen",
+            onPlayer { it.playbackState == Player.STATE_READY && it.playWhenReady },
+        )
+        val posInFullscreen = onPlayer { it.currentPosition }
+        assertTrue(
+            "Expected playback position not to reset on preview -> fullscreen (before=${posBeforeFullscreen}ms, after=${posInFullscreen}ms)",
+            posInFullscreen >= posBeforeFullscreen,
+        )
+        waitUntilBounded(
+            timeoutMs = 3_000L,
+            pollIntervalMs = 30L,
+            failureMessage = { "Expected fullscreen playback position to keep advancing beyond ${posInFullscreen}ms" },
+        ) {
+            onPlayer { it.playbackState == Player.STATE_READY && it.isPlaying && it.currentPosition >= posInFullscreen + 150L }
+        }
+        val posBeforeBack = onPlayer { it.currentPosition }
+
+        // Back once -> preview: identical Player instance, single PlayerView, still playing, position not reset, focus returned.
+        triggerBack()
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected single Back in fullscreen to return to Live preview" },
+        ) { !isFullscreen && nodeExists(hasTestTag("live_preview")) }
+        assertEquals("Single Back from fullscreen must not exit preview", 0, backInPreviewCalls.get())
+
+        assertEquals("Expected exactly one PlayerView after fullscreen -> preview", 1, countPlayerViews())
+        val returnedPreviewPlayer = onPlayer { it }
+        assertSame(
+            "Expected identical Player instance across fullscreen -> preview",
+            initialPlayer,
+            returnedPreviewPlayer,
+        )
+        assertTrue(
+            "Expected player to remain STATE_READY and playing after returning to preview",
+            onPlayer { it.playbackState == Player.STATE_READY && it.playWhenReady },
+        )
+        val posAfterBack = onPlayer { it.currentPosition }
+        assertTrue(
+            "Expected playback position not to reset on fullscreen -> preview (before=${posBeforeBack}ms, after=${posAfterBack}ms)",
+            posAfterBack >= posBeforeBack,
+        )
+        waitUntilBounded(
+            timeoutMs = 3_000L,
+            pollIntervalMs = 30L,
+            failureMessage = { "Expected returned preview playback position to keep advancing beyond ${posAfterBack}ms" },
+        ) {
+            onPlayer { it.playbackState == Player.STATE_READY && it.isPlaying && it.currentPosition >= posAfterBack + 150L }
+        }
+
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected preview channel row to regain focus after returning from fullscreen" },
+        ) { nodeExists(previewRowMatcher) && isMatcherFocused(previewRowMatcher) }
+        composeRule.onNode(previewRowMatcher).assertIsDisplayed().assertIsFocused()
+
+        // Unmount and verify no PlayerView remains in the view hierarchy.
+        composeRule.runOnUiThread { mounted = false }
+        composeRule.waitForIdle()
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected no PlayerView to remain after unmounting LiveTvScreen" },
+        ) { countPlayerViews() == 0 }
+        assertEquals("Expected 0 PlayerViews after unmount", 0, countPlayerViews())
+    }
+
+    @Test
+    fun liveTvScreen_sameUrlAliasChannels_tunesAndRestoresAliasFocusAcrossFullscreen() {
+        val server = startMediaServer()
+        val sharedUrl = server.url("/live-same-url-alias.mp4")
+        val firstChannel = Channel(
+            name = "Live Alias Primary",
+            group = "News",
+            url = sharedUrl,
+            logo = null,
+            tvgId = null,
+            section = Section.LIVE,
+        )
+        val secondAliasChannel = Channel(
+            name = "Live Alias Secondary",
+            group = "News",
+            url = sharedUrl,
+            logo = null,
+            tvgId = null,
+            section = Section.LIVE,
+        )
+        var currentChannel by mutableStateOf(firstChannel)
+        var isFullscreen by mutableStateOf(false)
+        val tunedChannels = CopyOnWriteArrayList<Channel>()
+        val backInPreviewCalls = AtomicInteger(0)
+
+        setTvContent {
+            LiveTvScreen(
+                session = LivePlaybackSession(
+                    channels = listOf(firstChannel, secondAliasChannel),
+                    listTitle = "News",
+                    isFullscreen = isFullscreen,
+                ),
+                currentChannel = currentChannel,
+                epgMap = emptyMap(),
+                strings = strings,
+                subtitleSize = SubtitleSize.NORMAL,
+                onSetSubtitleSize = {},
+                onTuneChannel = { ch ->
+                    tunedChannels.add(ch)
+                    currentChannel = ch
+                },
+                onEnterFullscreen = { ch ->
+                    currentChannel = ch
+                    isFullscreen = true
+                },
+                onSwitchChannel = {},
+                onBack = {
+                    if (isFullscreen) {
+                        isFullscreen = false
+                    } else {
+                        backInPreviewCalls.incrementAndGet()
+                    }
+                },
+            )
+        }
+
+        val firstRowMatcher = hasText(firstChannel.name) and hasClickAction()
+        val secondRowMatcher = hasText(secondAliasChannel.name) and hasClickAction()
+
+        // Initial preview: real player STATE_READY, single PlayerView, and first clickable row focused.
+        waitForPlayerReadyWithDuration()
+        waitUntilBounded(
+            timeoutMs = 3_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected initial LiveTvScreen preview to display and focus first channel row" },
+        ) {
+            nodeExists(hasTestTag("live_preview")) &&
+                nodeExists(firstRowMatcher) &&
+                nodeExists(secondRowMatcher) &&
+                isMatcherFocused(firstRowMatcher)
+        }
+        composeRule.onNode(firstRowMatcher).assertIsDisplayed().assertIsFocused()
+        composeRule.onNode(secondRowMatcher).assertIsDisplayed().assertIsNotFocused()
+        assertEquals("Expected exactly one PlayerView in initial preview", 1, countPlayerViews())
+        val initialPlayer = onPlayer { it }
+
+        // DPAD_DOWN -> focuses second same-URL alias row and tunes currentChannel to the alias.
+        dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected DPAD_DOWN to move focus to second same-URL alias row" },
+        ) { isMatcherFocused(secondRowMatcher) }
+        composeRule.onNode(secondRowMatcher).assertIsDisplayed().assertIsFocused()
+        composeRule.onNode(firstRowMatcher).assertIsNotFocused()
+
+        waitUntilBounded(
+            timeoutMs = 1_500L,
+            pollIntervalMs = 25L,
+            failureMessage = {
+                "Expected focusing same-URL alias '${secondAliasChannel.name}' to invoke onTuneChannel and update currentChannel (actual=${currentChannel.name}, tuned=${tunedChannels.map { it.name }})"
+            },
+        ) { currentChannel == secondAliasChannel }
+        assertEquals(
+            "Expected currentChannel to update to second same-URL alias",
+            secondAliasChannel,
+            currentChannel,
+        )
+        assertEquals("Expected single PlayerView after tuning same-URL alias", 1, countPlayerViews())
+        assertSame(
+            "Expected identical Player instance across same-URL alias tune",
+            initialPlayer,
+            onPlayer { it },
+        )
+
+        // DPAD_CENTER -> fullscreen on second alias with single PlayerView and identical Player.
+        dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected DPAD_CENTER on focused second alias row to enter fullscreen" },
+        ) { isFullscreen && !nodeExists(hasTestTag("live_preview")) }
+        assertEquals(
+            "Expected currentChannel to remain second alias in fullscreen",
+            secondAliasChannel,
+            currentChannel,
+        )
+        assertEquals("Expected single PlayerView in fullscreen", 1, countPlayerViews())
+        assertSame(
+            "Expected identical Player instance across preview -> fullscreen",
+            initialPlayer,
+            onPlayer { it },
+        )
+        assertTrue(
+            "Expected player to remain STATE_READY and playing in fullscreen",
+            onPlayer { it.playbackState == Player.STATE_READY && it.playWhenReady },
+        )
+
+        // Back once -> preview must restore focus to second alias (not first) and keep currentChannel on alias.
+        triggerBack()
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected single Back in fullscreen to return to Live preview" },
+        ) { !isFullscreen && nodeExists(hasTestTag("live_preview")) }
+        assertEquals("Single Back from fullscreen must not exit preview", 0, backInPreviewCalls.get())
+        assertEquals("Expected single PlayerView after fullscreen -> preview", 1, countPlayerViews())
+        assertSame(
+            "Expected identical Player instance across fullscreen -> preview",
+            initialPlayer,
+            onPlayer { it },
+        )
+        assertTrue(
+            "Expected player to remain STATE_READY and playing after returning to preview",
+            onPlayer { it.playbackState == Player.STATE_READY && it.playWhenReady },
+        )
+
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 25L,
+            failureMessage = {
+                "Expected returning from fullscreen to restore focus to second alias '${secondAliasChannel.name}' (not first '${firstChannel.name}')"
+            },
+        ) { nodeExists(secondRowMatcher) && isMatcherFocused(secondRowMatcher) }
+        composeRule.onNode(secondRowMatcher).assertIsDisplayed().assertIsFocused()
+        composeRule.onNode(firstRowMatcher).assertIsNotFocused()
+        assertEquals(
+            "Expected currentChannel to remain second same-URL alias after returning to preview",
+            secondAliasChannel,
+            currentChannel,
+        )
+    }
+
+    private fun mountPlayerWithSwitchCallback(
+        url: String,
+        section: Section,
+        onSwitchChannel: (Int) -> Unit,
+    ) {
+        val channel = Channel(
+            name = "Synthetic Regression Stream",
+            group = "Regression",
+            url = url,
+            logo = null,
+            tvgId = null,
+            section = section,
+        )
+        setTvContent {
+            PlayerScreen(
+                channel = channel,
+                strings = strings,
+                onSwitchChannel = onSwitchChannel,
+                onBack = {},
+            )
+        }
+    }
+
     // ---- Shared compact test helpers ----
 
     private fun startMediaServer(): LoopbackMp4Server {
@@ -767,6 +1410,25 @@ class PlaybackRegressionTest {
             }
         }
         return null
+    }
+
+    private fun countPlayerViews(): Int {
+        var count = 0
+        composeRule.runOnUiThread {
+            count = countPlayerViewsInTree(composeRule.activity.window.decorView)
+        }
+        return count
+    }
+
+    private fun countPlayerViewsInTree(view: View?): Int {
+        if (view == null) return 0
+        var count = if (view is PlayerView) 1 else 0
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                count += countPlayerViewsInTree(view.getChildAt(i))
+            }
+        }
+        return count
     }
 
     private fun dispatchKey(keyCode: Int) {

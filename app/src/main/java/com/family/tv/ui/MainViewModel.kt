@@ -45,6 +45,12 @@ sealed interface UpdateState {
     data class Error(val message: String) : UpdateState
 }
 
+data class LivePlaybackSession(
+    val channels: List<Channel>,
+    val listTitle: String,
+    val isFullscreen: Boolean = false,
+)
+
 data class UiState(
     val loading: Boolean = false,
     val error: String? = null,
@@ -58,6 +64,7 @@ data class UiState(
     val seriesLastEpisode: Map<Int, String> = emptyMap(),
     val nowPlaying: Channel? = null,
     val nextEpisode: Episode? = null,
+    val liveSession: LivePlaybackSession? = null,
     val saved: List<Source> = emptyList(),
     val series: Channel? = null,
     val seriesInfo: VodInfo? = null,
@@ -218,13 +225,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val watchProgress = repo.allProgress()
         val seriesLastEpisode = repo.seriesEpisodeMap()
         _state.update {
-            it.copy(
-                channels = cached,
-                lockedCategories = locks,
-                favorites = favorites,
-                recent = recent,
-                watchProgress = watchProgress,
-                seriesLastEpisode = seriesLastEpisode,
+            sanitizeLiveSession(
+                it.copy(
+                    channels = cached,
+                    lockedCategories = locks,
+                    favorites = favorites,
+                    recent = recent,
+                    watchProgress = watchProgress,
+                    seriesLastEpisode = seriesLastEpisode,
+                )
             )
         }
     }
@@ -271,6 +280,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     settingsOpen = false,
                     nowPlaying = null,
                     nextEpisode = null,
+                    liveSession = null,
                     series = null,
                     seriesInfo = null,
                     episodes = null,
@@ -281,7 +291,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     unlockedCategoriesSession = emptySet(),
                 )
             } else {
-                base
+                sanitizeLiveSession(base)
             }
         }
         return cacheCommitted
@@ -476,12 +486,89 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun isChannelAllowed(state: UiState, channel: Channel): Boolean =
         !isCategoryLocked(state, channel.section, channel.group)
 
+    private fun liveChannelIdentity(channel: Channel): String =
+        "${channel.url}\u0000${channel.name}\u0000${channel.group}"
+
+    private fun resolveAllowedCatalogLivePool(
+        state: UiState,
+        candidates: List<Channel>,
+    ): List<Channel> {
+        if (candidates.isEmpty()) return emptyList()
+        val catalogByIdentity = LinkedHashMap<String, Channel>()
+        val catalogByKey = LinkedHashMap<String, Channel>()
+        for (ch in state.channels) {
+            if (ch.section == Section.LIVE && isChannelAllowed(state, ch)) {
+                val identity = liveChannelIdentity(ch)
+                if (!catalogByIdentity.containsKey(identity)) {
+                    catalogByIdentity[identity] = ch
+                }
+                val channelKey = PlaylistRepository.channelKey(ch)
+                if (!catalogByKey.containsKey(channelKey)) {
+                    catalogByKey[channelKey] = ch
+                }
+            }
+        }
+        val seenIdentities = HashSet<String>()
+        val resolved = ArrayList<Channel>(candidates.size)
+        for (candidate in candidates) {
+            if (candidate.section != Section.LIVE) continue
+            val canonical = catalogByIdentity[liveChannelIdentity(candidate)]
+                ?: catalogByKey[PlaylistRepository.channelKey(candidate)]
+                ?: continue
+            if (!isChannelAllowed(state, canonical)) continue
+            val identity = liveChannelIdentity(canonical)
+            if (seenIdentities.add(identity)) {
+                resolved += canonical
+            }
+        }
+        return resolved
+    }
+
+    private fun findMatchingChannel(pool: List<Channel>, target: Channel): Channel? {
+        val identity = liveChannelIdentity(target)
+        val exact = pool.firstOrNull { liveChannelIdentity(it) == identity }
+        if (exact != null) return exact
+        val key = PlaylistRepository.channelKey(target)
+        return pool.firstOrNull { PlaylistRepository.channelKey(it) == key }
+    }
+
+    private fun sanitizeLiveSession(state: UiState): UiState {
+        val session = state.liveSession ?: return state
+        val current = state.nowPlaying
+        if (current == null || current.section != Section.LIVE) {
+            return state.copy(liveSession = null)
+        }
+        val eligible = resolveAllowedCatalogLivePool(state, session.channels)
+        val matchedCurrent = findMatchingChannel(eligible, current)
+        if (eligible.isEmpty() || matchedCurrent == null || !isChannelAllowed(state, matchedCurrent)) {
+            return state.copy(nowPlaying = null, nextEpisode = null, liveSession = null)
+        }
+        val oldCountSuffix = "(${session.channels.size})"
+        val updatedListTitle = if (
+            eligible.size < session.channels.size &&
+            session.listTitle.endsWith(oldCountSuffix)
+        ) {
+            session.listTitle.removeSuffix(oldCountSuffix) + "(${eligible.size})"
+        } else {
+            session.listTitle
+        }
+        return state.copy(
+            nowPlaying = matchedCurrent,
+            liveSession = session.copy(
+                channels = eligible,
+                listTitle = updatedListTitle,
+            ),
+        )
+    }
+
     fun setParentalPin(pin: String?) {
         repo.setParentalPin(pin)
         _state.update {
-            it.copy(
-                parentalPin = repo.parentalPin(),
-                unlockedCategoriesSession = emptySet(),
+            sanitizeLiveSession(
+                it.copy(
+                    parentalPin = repo.parentalPin(),
+                    unlockedCategoriesSession = emptySet(),
+                )
             )
         }
     }
@@ -490,9 +577,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val key = PlaylistRepository.categoryLockKey(section, group)
         val updated = repo.toggleLockedCategory(key)
         _state.update {
-            it.copy(
-                lockedCategories = updated,
-                unlockedCategoriesSession = it.unlockedCategoriesSession - key,
+            sanitizeLiveSession(
+                it.copy(
+                    lockedCategories = updated,
+                    unlockedCategoriesSession = it.unlockedCategoriesSession - key,
+                )
             )
         }
     }
@@ -615,7 +704,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (id == null) {
             val updatedRecent = repo.recordRecent(PlaylistRepository.channelKey(c))
             fetchEpgIfNeeded(c)
-            _state.update { it.copy(nowPlaying = c, nextEpisode = null, recent = updatedRecent) }
+            _state.update { it.copy(nowPlaying = c, nextEpisode = null, liveSession = null, recent = updatedRecent) }
             return
         }
         val epoch = acceptedSourceEpoch
@@ -659,6 +748,124 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         job.start()
     }
 
+    fun openLivePreview(channel: Channel, displayedChannels: List<Channel>, listTitle: String) {
+        val currentState = _state.value
+        if (channel.section != Section.LIVE || !isChannelAllowed(currentState, channel)) return
+        val pool = resolveAllowedCatalogLivePool(currentState, displayedChannels)
+        val target = findMatchingChannel(pool, channel) ?: return
+        if (!isChannelAllowed(currentState, target)) return
+        val updatedRecent = repo.recordRecent(PlaylistRepository.channelKey(target))
+        fetchEpgIfNeeded(target)
+        _state.update {
+            it.copy(
+                nowPlaying = target,
+                nextEpisode = null,
+                liveSession = LivePlaybackSession(
+                    channels = pool,
+                    listTitle = listTitle,
+                    isFullscreen = false,
+                ),
+                recent = updatedRecent,
+            )
+        }
+    }
+
+    fun tuneLivePreview(channel: Channel) {
+        val currentState = _state.value
+        val session = currentState.liveSession ?: return
+        val eligible = resolveAllowedCatalogLivePool(currentState, session.channels)
+        if (eligible.isEmpty()) {
+            _state.update { it.copy(nowPlaying = null, nextEpisode = null, liveSession = null) }
+            return
+        }
+        val target = findMatchingChannel(eligible, channel) ?: return
+        if (!isChannelAllowed(currentState, target)) return
+        val isSameChannel = currentState.nowPlaying != null &&
+            PlaylistRepository.channelKey(currentState.nowPlaying) == PlaylistRepository.channelKey(target)
+        if (isSameChannel) {
+            _state.update {
+                it.copy(
+                    nowPlaying = target,
+                    liveSession = session.copy(channels = eligible),
+                )
+            }
+            return
+        }
+        val updatedRecent = repo.recordRecent(PlaylistRepository.channelKey(target))
+        fetchEpgIfNeeded(target)
+        _state.update {
+            it.copy(
+                nowPlaying = target,
+                nextEpisode = null,
+                liveSession = session.copy(channels = eligible),
+                recent = updatedRecent,
+            )
+        }
+    }
+
+    fun showLiveFullscreen(channel: Channel? = null) {
+        val currentState = _state.value
+        val session = currentState.liveSession ?: return
+        val eligible = resolveAllowedCatalogLivePool(currentState, session.channels)
+        if (eligible.isEmpty()) {
+            _state.update { it.copy(nowPlaying = null, nextEpisode = null, liveSession = null) }
+            return
+        }
+        val requested = channel ?: currentState.nowPlaying ?: return
+        val target = findMatchingChannel(eligible, requested)
+        if (target == null || !isChannelAllowed(currentState, target)) {
+            val currentStillValid = currentState.nowPlaying?.let { findMatchingChannel(eligible, it) } != null
+            if (!currentStillValid) {
+                _state.update { it.copy(nowPlaying = null, nextEpisode = null, liveSession = null) }
+            }
+            return
+        }
+        val isSameChannel = currentState.nowPlaying != null &&
+            PlaylistRepository.channelKey(currentState.nowPlaying) == PlaylistRepository.channelKey(target)
+        if (isSameChannel) {
+            _state.update {
+                it.copy(
+                    nowPlaying = target,
+                    nextEpisode = null,
+                    liveSession = session.copy(channels = eligible, isFullscreen = true),
+                )
+            }
+            return
+        }
+        val updatedRecent = repo.recordRecent(PlaylistRepository.channelKey(target))
+        fetchEpgIfNeeded(target)
+        _state.update {
+            it.copy(
+                nowPlaying = target,
+                nextEpisode = null,
+                liveSession = session.copy(channels = eligible, isFullscreen = true),
+                recent = updatedRecent,
+            )
+        }
+    }
+
+    fun backFromLive() {
+        val currentState = _state.value
+        val session = currentState.liveSession
+        if (session == null || !session.isFullscreen) {
+            stopPlaying()
+            return
+        }
+        val eligible = resolveAllowedCatalogLivePool(currentState, session.channels)
+        val current = currentState.nowPlaying
+        val matchedCurrent = current?.let { findMatchingChannel(eligible, it) }
+        if (eligible.isEmpty() || matchedCurrent == null || !isChannelAllowed(currentState, matchedCurrent)) {
+            stopPlaying()
+            return
+        }
+        _state.update {
+            it.copy(
+                nowPlaying = matchedCurrent,
+                liveSession = session.copy(channels = eligible, isFullscreen = false),
+            )
+        }
+    }
+
     fun playSelectedMovie() {
         val current = _state.value
         val movie = current.selectedMovie ?: return
@@ -668,6 +875,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 nowPlaying = movie,
+                liveSession = null,
                 selectedMovie = null,
                 selectedMovieInfo = null,
                 loadingMovieInfo = false,
@@ -695,6 +903,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 nowPlaying = s.copy(name = title, url = e.url, seriesId = null),
+                liveSession = null,
                 nextEpisode = nextEp,
                 seriesLastEpisode = updatedSeriesMap,
                 recent = updatedRecent,
@@ -711,6 +920,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val currentState = _state.value
         val current = currentState.nowPlaying ?: return
         if (current.section != Section.LIVE) return
+        val session = currentState.liveSession
+        if (session != null) {
+            val pool = resolveAllowedCatalogLivePool(currentState, session.channels)
+            if (pool.isEmpty()) {
+                _state.update { it.copy(nowPlaying = null, nextEpisode = null, liveSession = null) }
+                return
+            }
+            val matchedCurrent = findMatchingChannel(pool, current)
+            val idx = if (matchedCurrent != null) pool.indexOf(matchedCurrent) else -1
+            if (idx == -1) {
+                _state.update { it.copy(nowPlaying = null, nextEpisode = null, liveSession = null) }
+                return
+            }
+            if (pool.size == 1) {
+                _state.update {
+                    it.copy(
+                        nowPlaying = matchedCurrent,
+                        liveSession = session.copy(channels = pool),
+                    )
+                }
+                return
+            }
+            val nextIdx = ((idx + delta) % pool.size + pool.size) % pool.size
+            val nextChannel = pool[nextIdx]
+            if (!isChannelAllowed(currentState, nextChannel)) return
+            val updatedRecent = repo.recordRecent(PlaylistRepository.channelKey(nextChannel))
+            fetchEpgIfNeeded(nextChannel)
+            _state.update {
+                it.copy(
+                    nowPlaying = nextChannel,
+                    nextEpisode = null,
+                    liveSession = session.copy(channels = pool),
+                    recent = updatedRecent,
+                )
+            }
+            return
+        }
         val inGroup = currentState.channels.filter {
             it.section == Section.LIVE && it.group == current.group && isChannelAllowed(currentState, it)
         }
@@ -729,7 +975,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(nowPlaying = nextChannel, nextEpisode = null, recent = updatedRecent) }
     }
 
-    fun stopPlaying() { _state.update { it.copy(nowPlaying = null, nextEpisode = null) } }
+    fun stopPlaying() { _state.update { it.copy(nowPlaying = null, nextEpisode = null, liveSession = null) } }
     fun closeSeries() {
         invalidateSeriesDetailsRequest()
         _state.update { it.copy(series = null, seriesInfo = null, episodes = null) }
@@ -751,6 +997,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 settingsOpen = false,
                 nowPlaying = null,
                 nextEpisode = null,
+                liveSession = null,
                 series = null,
                 seriesInfo = null,
                 episodes = null,

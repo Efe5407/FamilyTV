@@ -104,6 +104,7 @@ fun BrowseScreen(
     onToggleFavorite: (Channel) -> Unit,
     onUnlockCategory: (Section, String) -> Unit,
     onBack: () -> Unit,
+    onOpenLive: ((Channel, List<Channel>, String) -> Unit)? = null,
 ) {
     val isPosterSection = section == Section.MOVIES || section == Section.SERIES
 
@@ -558,20 +559,20 @@ fun BrowseScreen(
                     .weight(1f)
                     .fillMaxHeight(),
             ) {
+                val activeTitle = when {
+                    searchOpen && query.isNotBlank() -> strings.searchHeader(query, displayedChannels.size)
+                    selectedCategory == CAT_CONTINUE -> strings.continueWatchingHeader(displayedChannels.size)
+                    selectedCategory == CAT_FAVORITES -> strings.favoritesHeader(displayedChannels.size)
+                    selectedCategory == CAT_RECENT -> strings.recentHeader(displayedChannels.size)
+                    selectedCategory == CAT_ALL -> strings.allHeader(section, displayedChannels.size)
+                    else -> "$selectedCategory (${displayedChannels.size})"
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val activeTitle = when {
-                        searchOpen && query.isNotBlank() -> strings.searchHeader(query, displayedChannels.size)
-                        selectedCategory == CAT_CONTINUE -> strings.continueWatchingHeader(displayedChannels.size)
-                        selectedCategory == CAT_FAVORITES -> strings.favoritesHeader(displayedChannels.size)
-                        selectedCategory == CAT_RECENT -> strings.recentHeader(displayedChannels.size)
-                        selectedCategory == CAT_ALL -> strings.allHeader(section, displayedChannels.size)
-                        else -> "$selectedCategory (${displayedChannels.size})"
-                    }
-
                     val livePrograms = if (section == Section.LIVE) {
                         focusedLiveChannel?.takeUnless { isGroupLocked(it.group) }?.let { epgMap[it.url] }
                     } else {
@@ -773,7 +774,11 @@ fun BrowseScreen(
                                         lastFocusedItemKey = itemKey
                                         lastClickedCardKey = itemKey
                                         pendingReturnCardKey = itemKey
-                                        onPlay(ch)
+                                        if (onOpenLive != null) {
+                                            onOpenLive(ch, displayedChannels, activeTitle)
+                                        } else {
+                                            onPlay(ch)
+                                        }
                                     },
                                     onLongClick = { onToggleFavorite(ch) },
                                     modifier = cardModifier,

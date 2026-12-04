@@ -96,12 +96,13 @@ fun PlayerScreen(
     onSaveProgress: ((Long, Long) -> Unit)? = null,
     onSwitchChannel: ((Int) -> Unit)? = null,
     onBack: () -> Unit,
+    embedded: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val isLive = channel.section == Section.LIVE
 
-    var hudVisible by remember(channel.url) { mutableStateOf(true) }
+    var hudVisible by remember(channel.url) { mutableStateOf(!embedded) }
     var hudInteractionTick by remember { mutableIntStateOf(0) }
     var activePicker by remember(channel.url) { mutableStateOf(ActivePicker.NONE) }
     var aspectIndex by remember { mutableIntStateOf(0) }
@@ -269,9 +270,21 @@ fun PlayerScreen(
         }
     }
 
+    // Sync HUD/picker visibility when switching between embedded preview and fullscreen
+    LaunchedEffect(embedded) {
+        if (embedded) {
+            activePicker = ActivePicker.NONE
+            hudVisible = false
+            isScrubberFocused = false
+        } else {
+            hudVisible = true
+            hudInteractionTick++
+        }
+    }
+
     // Update VOD timeline every second while HUD is visible
-    LaunchedEffect(player, hudVisible) {
-        while (hudVisible) {
+    LaunchedEffect(player, hudVisible, embedded) {
+        while (!embedded && hudVisible) {
             if (scrubPreviewMs == null) {
                 positionMs = player.currentPosition.coerceAtLeast(0L)
             }
@@ -281,8 +294,8 @@ fun PlayerScreen(
     }
 
     // Auto-hide HUD after 4.5s of inactivity when no picker or active scrub is open
-    LaunchedEffect(hudVisible, hudInteractionTick, activePicker, errorMessage, scrubPreviewMs) {
-        if (hudVisible && activePicker == ActivePicker.NONE && errorMessage == null && scrubPreviewMs == null) {
+    LaunchedEffect(embedded, hudVisible, hudInteractionTick, activePicker, errorMessage, scrubPreviewMs) {
+        if (!embedded && hudVisible && activePicker == ActivePicker.NONE && errorMessage == null && scrubPreviewMs == null) {
             delay(4_500)
             hudVisible = false
             isScrubberFocused = false
@@ -291,7 +304,8 @@ fun PlayerScreen(
     }
 
     // Focus the primary transport button whenever the HUD appears (or retry if an error is shown)
-    LaunchedEffect(hudVisible) {
+    LaunchedEffect(hudVisible, embedded) {
+        if (embedded) return@LaunchedEffect
         if (hudVisible) {
             val target = if (errorMessage != null) retryButtonFocus else primaryControlFocus
             runCatching { target.requestFocus() }
@@ -301,14 +315,15 @@ fun PlayerScreen(
     }
 
     // Focus the retry button once when an error/EOF overlay appears
-    LaunchedEffect(errorMessage) {
-        if (errorMessage != null) {
+    LaunchedEffect(errorMessage, embedded) {
+        if (!embedded && errorMessage != null) {
             runCatching { retryButtonFocus.requestFocus() }
         }
     }
 
     // Restore focus to Audio or Subtitles button when closing the picker drawer
-    LaunchedEffect(activePicker) {
+    LaunchedEffect(activePicker, embedded) {
+        if (embedded) return@LaunchedEffect
         if (activePicker != ActivePicker.NONE) {
             lastOpenedPicker = activePicker
         } else if (hudVisible && lastOpenedPicker != ActivePicker.NONE) {
@@ -323,7 +338,7 @@ fun PlayerScreen(
         }
     }
 
-    BackHandler {
+    BackHandler(enabled = !embedded) {
         when {
             scrubPreviewMs != null -> {
                 scrubPreviewMs = null
@@ -336,7 +351,7 @@ fun PlayerScreen(
                 upNextDismissed = true
             }
             activePicker != ActivePicker.NONE -> activePicker = ActivePicker.NONE
-            hudVisible -> {
+            !isLive && hudVisible -> {
                 hudVisible = false
                 isScrubberFocused = false
             }
@@ -352,10 +367,10 @@ fun PlayerScreen(
                 subtitleOptions.none { it.selected }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
+    val rootInteractiveModifier = if (embedded) {
+        Modifier
+    } else {
+        Modifier
             .focusRequester(rootFocusRequester)
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
@@ -363,17 +378,39 @@ fun PlayerScreen(
                     hudInteractionTick++
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_CHANNEL_UP -> {
-                            onSwitchChannel?.invoke(1)
-                            return@onPreviewKeyEvent true
+                            if (isLive && onSwitchChannel != null) {
+                                onSwitchChannel(1)
+                                return@onPreviewKeyEvent true
+                            }
                         }
                         KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                            onSwitchChannel?.invoke(-1)
-                            return@onPreviewKeyEvent true
+                            if (isLive && onSwitchChannel != null) {
+                                onSwitchChannel(-1)
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            if (isLive && onSwitchChannel != null && activePicker == ActivePicker.NONE) {
+                                onSwitchChannel(-1)
+                                return@onPreviewKeyEvent true
+                            }
+                            if (!hudVisible && upNextCountdown == null && errorMessage == null) {
+                                hudVisible = true
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            if (isLive && onSwitchChannel != null && activePicker == ActivePicker.NONE) {
+                                onSwitchChannel(1)
+                                return@onPreviewKeyEvent true
+                            }
+                            if (!hudVisible && upNextCountdown == null && errorMessage == null) {
+                                hudVisible = true
+                                return@onPreviewKeyEvent true
+                            }
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER,
                         KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_DPAD_UP,
-                        KeyEvent.KEYCODE_DPAD_DOWN,
                         KeyEvent.KEYCODE_DPAD_LEFT,
                         KeyEvent.KEYCODE_DPAD_RIGHT,
                         KeyEvent.KEYCODE_MENU -> {
@@ -385,7 +422,14 @@ fun PlayerScreen(
                     }
                 }
                 false
-            },
+            }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .then(rootInteractiveModifier),
     ) {
         // Video Surface
         AndroidView(
@@ -435,6 +479,20 @@ fun PlayerScreen(
             }
         }
 
+        if (embedded && isLive && errorMessage == null) {
+            Text(
+                text = strings.liveBadge,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(14.dp)
+                    .background(Color(0xFFD32F2F), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+            )
+        }
+
         if (errorMessage != null) {
             Column(
                 modifier = Modifier
@@ -449,24 +507,26 @@ fun PlayerScreen(
                     fontSize = 18.sp,
                     color = Color(0xFFFF8A80),
                 )
-                Button(
-                    onClick = {
-                        hudInteractionTick++
-                        errorMessage = null
-                        if (player.playbackState == Player.STATE_ENDED || isLive) {
-                            player.seekToDefaultPosition()
-                        }
-                        player.prepare()
-                        player.playWhenReady = true
-                        if (hudVisible) {
-                            runCatching { primaryControlFocus.requestFocus() }
-                        } else {
-                            runCatching { rootFocusRequester.requestFocus() }
-                        }
-                    },
-                    modifier = Modifier.focusRequester(retryButtonFocus),
-                ) {
-                    Text(strings.retryNow)
+                if (!embedded) {
+                    Button(
+                        onClick = {
+                            hudInteractionTick++
+                            errorMessage = null
+                            if (player.playbackState == Player.STATE_ENDED || isLive) {
+                                player.seekToDefaultPosition()
+                            }
+                            player.prepare()
+                            player.playWhenReady = true
+                            if (hudVisible) {
+                                runCatching { primaryControlFocus.requestFocus() }
+                            } else {
+                                runCatching { rootFocusRequester.requestFocus() }
+                            }
+                        },
+                        modifier = Modifier.focusRequester(retryButtonFocus),
+                    ) {
+                        Text(strings.retryNow)
+                    }
                 }
             }
         }
@@ -527,7 +587,7 @@ fun PlayerScreen(
         }
 
         // Player HUD Overlay
-        if (hudVisible) {
+        if (!embedded && hudVisible) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -777,23 +837,6 @@ fun PlayerScreen(
                             ) {
                                 Text("+10s")
                             }
-                        } else if (onSwitchChannel != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    hudInteractionTick++
-                                    onSwitchChannel(-1)
-                                }
-                            ) {
-                                Text(strings.prevCh)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    hudInteractionTick++
-                                    onSwitchChannel(1)
-                                }
-                            ) {
-                                Text(strings.nextCh)
-                            }
                         }
 
                         OutlinedButton(
@@ -832,7 +875,7 @@ fun PlayerScreen(
         }
 
         // Modal Track Picker Overlay (Audio / Subtitles + Subtitle Size)
-        if (activePicker != ActivePicker.NONE) {
+        if (!embedded && activePicker != ActivePicker.NONE) {
             TrackPickerOverlay(
                 title = if (activePicker == ActivePicker.AUDIO) strings.selectAudio else strings.selectSubtitles,
                 strings = strings,

@@ -51,26 +51,42 @@ class MainActivity : ComponentActivity() {
                     when {
                         s.nowPlaying != null -> {
                             val current = s.nowPlaying!!
-                            val savedPos = s.watchProgress[current.url]?.let { wp ->
-                                if (wp.fraction < 0.95f) wp.positionMs else 0L
-                            } ?: 0L
-                            val nextTitle = s.nextEpisode?.let { "S${it.season}E${it.number} • ${it.title}" }
-                            val epgSubtitle = if (current.section == com.family.tv.data.Section.LIVE) {
-                                s.epgMap[current.url]?.firstOrNull()?.let { "${it.title} (${it.startTime}–${it.endTime})" }
-                            } else null
-                            PlayerScreen(
-                                channel = current,
-                                subtitleOverride = epgSubtitle,
-                                strings = strings,
-                                subtitleSize = s.subtitleSize,
-                                onSetSubtitleSize = vm::setSubtitleSize,
-                                initialPositionMs = savedPos,
-                                nextEpisodeTitle = nextTitle,
-                                onPlayNextEpisode = if (s.nextEpisode != null) vm::playNextEpisode else null,
-                                onSaveProgress = { pos, dur -> vm.saveWatchProgress(current.url, pos, dur) },
-                                onSwitchChannel = vm::switchChannel,
-                                onBack = vm::stopPlaying,
-                            )
+                            val liveSession = s.liveSession
+                            if (liveSession != null && current.section == Section.LIVE) {
+                                LiveTvScreen(
+                                    session = liveSession,
+                                    currentChannel = current,
+                                    epgMap = s.epgMap,
+                                    strings = strings,
+                                    subtitleSize = s.subtitleSize,
+                                    onSetSubtitleSize = vm::setSubtitleSize,
+                                    onTuneChannel = vm::tuneLivePreview,
+                                    onEnterFullscreen = vm::showLiveFullscreen,
+                                    onSwitchChannel = vm::switchChannel,
+                                    onBack = vm::backFromLive,
+                                )
+                            } else {
+                                val savedPos = s.watchProgress[current.url]?.let { wp ->
+                                    if (wp.fraction < 0.95f) wp.positionMs else 0L
+                                } ?: 0L
+                                val nextTitle = s.nextEpisode?.let { "S${it.season}E${it.number} • ${it.title}" }
+                                val epgSubtitle = if (current.section == com.family.tv.data.Section.LIVE) {
+                                    s.epgMap[current.url]?.firstOrNull()?.let { "${it.title} (${it.startTime}–${it.endTime})" }
+                                } else null
+                                PlayerScreen(
+                                    channel = current,
+                                    subtitleOverride = epgSubtitle,
+                                    strings = strings,
+                                    subtitleSize = s.subtitleSize,
+                                    onSetSubtitleSize = vm::setSubtitleSize,
+                                    initialPositionMs = savedPos,
+                                    nextEpisodeTitle = nextTitle,
+                                    onPlayNextEpisode = if (s.nextEpisode != null) vm::playNextEpisode else null,
+                                    onSaveProgress = { pos, dur -> vm.saveWatchProgress(current.url, pos, dur) },
+                                    onSwitchChannel = vm::switchChannel,
+                                    onBack = vm::stopPlaying,
+                                )
+                            }
                         }
                         s.settingsOpen -> {
                             BackHandler { vm.closeSettings() }
@@ -123,6 +139,7 @@ class MainActivity : ComponentActivity() {
                                         onToggleFavorite = vm::toggleFavorite,
                                         onUnlockCategory = vm::unlockCategoryForSession,
                                         onBack = vm::closeSection,
+                                        onOpenLive = vm::openLivePreview,
                                     )
                                 }
 
