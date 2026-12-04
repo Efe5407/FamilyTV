@@ -165,7 +165,13 @@ fun LiveTvScreen(
                             }
 
                             Surface(
-                                onClick = { onEnterFullscreen(ch) },
+                                onClick = {
+                                    if (isSelected) {
+                                        onEnterFullscreen(ch)
+                                    } else {
+                                        onTuneChannel(ch)
+                                    }
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .focusRequester(rowFocus)

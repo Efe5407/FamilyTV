@@ -291,10 +291,24 @@ class LivePreviewRegressionTest {
             composeRule.onAllNodes(previewTextMatcher(ALPHA_EPG_TITLE)).fetchSemanticsNodes().isNotEmpty(),
         )
 
-        // OK confirms the focused Gamma row and enters fullscreen.
+        // First OK tunes the focused Gamma row while staying in preview.
         val expectedGammaEpgCompleted = server.completedCount("get_short_epg") + 1
         sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        awaitFullscreenPlaying(vm, GAMMA_NAME, "confirming Gamma from News preview")
+        awaitNowPlaying(vm, GAMMA_NAME, forbiddenName = BETA_NAME, reason = "first OK on focused Gamma in News preview")
+        awaitPreviewVisible("staying in preview after first OK on Gamma")
+        assertEquals(
+            "First OK on a different focused channel must keep liveSession.isFullscreen false",
+            false,
+            vm.state.value.liveSession?.isFullscreen,
+        )
+        assertNodeFocused(previewRowMatcher(GAMMA_NAME), "News preview list -> Gamma News after first OK")
+        waitUntilWithDiagnostics("Gamma to be recorded in recent history after first OK") {
+            gammaKey in vm.state.value.recent
+        }
+        assertTrue(
+            "Recent history must contain Gamma after first OK",
+            gammaKey in vm.state.value.recent,
+        )
         assertTrue(
             "Expected Gamma get_short_epg request to complete",
             server.awaitActionCompleted("get_short_epg", minCount = expectedGammaEpgCompleted),
@@ -306,10 +320,6 @@ class LivePreviewRegressionTest {
             "Gamma News should have empty published EPG entries",
             vm.state.value.epgMap.getValue(gamma.url).isEmpty(),
         )
-
-        // Return to preview to verify the confirmed Gamma guide is rendered.
-        sendKey(KeyEvent.KEYCODE_BACK)
-        awaitPreviewVisible("returning to preview after confirming Gamma")
         waitUntilWithDiagnostics("empty-guide placeholder '${strings.noGuideAvailable}' to appear in preview") {
             runCatching {
                 composeRule.onNode(previewTextMatcher(strings.noGuideAvailable)).assertIsDisplayed()
@@ -321,8 +331,14 @@ class LivePreviewRegressionTest {
             "Beta EPG title must not appear in News preview",
             composeRule.onAllNodes(hasText(BETA_EPG_TITLE, substring = true)).fetchSemanticsNodes().isEmpty(),
         )
+        assertEquals(
+            "Preview must remain non-fullscreen while verifying Gamma guide",
+            false,
+            vm.state.value.liveSession?.isFullscreen,
+        )
 
-        // OK again -> fullscreen on the already confirmed Gamma channel.
+        // Second OK -> fullscreen on the already playing Gamma channel.
+        assertNodeFocused(previewRowMatcher(GAMMA_NAME), "News preview list -> Gamma News before second OK")
         sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
         awaitFullscreenPlaying(vm, GAMMA_NAME, "entering fullscreen on Gamma from News preview")
 

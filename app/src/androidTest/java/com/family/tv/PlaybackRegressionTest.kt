@@ -1094,6 +1094,7 @@ class PlaybackRegressionTest {
         var currentChannel by mutableStateOf(firstChannel)
         var isFullscreen by mutableStateOf(false)
         val tunedChannels = CopyOnWriteArrayList<Channel>()
+        val fullscreenCalls = AtomicInteger(0)
         val backInPreviewCalls = AtomicInteger(0)
 
         setTvContent {
@@ -1113,6 +1114,7 @@ class PlaybackRegressionTest {
                     currentChannel = ch
                 },
                 onEnterFullscreen = { ch ->
+                    fullscreenCalls.incrementAndGet()
                     currentChannel = ch
                     isFullscreen = true
                 },
@@ -1174,21 +1176,80 @@ class PlaybackRegressionTest {
             onPlayer { it },
         )
 
-        // DPAD_CENTER -> confirms second alias and enters fullscreen with single PlayerView and identical Player.
+        // First DPAD_CENTER on secondary same-URL alias -> tunes it in preview without entering fullscreen.
         dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
         waitUntilBounded(
             timeoutMs = 2_000L,
             pollIntervalMs = 25L,
-            failureMessage = { "Expected DPAD_CENTER on focused second alias row to enter fullscreen" },
-        ) { isFullscreen && !nodeExists(hasTestTag("live_preview")) }
+            failureMessage = {
+                "Expected first DPAD_CENTER on secondary alias to tune it in preview " +
+                    "(currentChannel=${currentChannel.name}, tuned=${tunedChannels.map { it.name }}, " +
+                    "isFullscreen=$isFullscreen, fullscreenCalls=${fullscreenCalls.get()})"
+            },
+        ) { currentChannel == secondAliasChannel && tunedChannels.size == 1 }
+        composeRule.waitForIdle()
         assertEquals(
-            "Expected DPAD_CENTER to confirm second alias as currentChannel in fullscreen",
+            "Expected first DPAD_CENTER on secondary alias to set currentChannel to secondary",
             secondAliasChannel,
             currentChannel,
         )
+        assertEquals(
+            "Expected first DPAD_CENTER on secondary alias to invoke onTuneChannel once with secondary",
+            listOf(secondAliasChannel),
+            tunedChannels.toList(),
+        )
         assertTrue(
-            "Expected OK confirmation to enter fullscreen without focus-tune callbacks, actual=${tunedChannels.map { it.name }}",
-            tunedChannels.isEmpty(),
+            "Expected first DPAD_CENTER on secondary alias to keep isFullscreen false",
+            !isFullscreen,
+        )
+        assertEquals(
+            "Expected first DPAD_CENTER on secondary alias not to invoke onEnterFullscreen",
+            0,
+            fullscreenCalls.get(),
+        )
+        assertTrue(
+            "Expected live_preview to remain visible after first DPAD_CENTER on secondary alias",
+            nodeExists(hasTestTag("live_preview")),
+        )
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected secondary alias row to remain focused after first DPAD_CENTER" },
+        ) { nodeExists(secondRowMatcher) && isMatcherFocused(secondRowMatcher) }
+        composeRule.onNode(secondRowMatcher).assertIsDisplayed().assertIsFocused()
+        composeRule.onNode(firstRowMatcher).assertIsNotFocused()
+        assertEquals("Expected single PlayerView after first DPAD_CENTER in preview", 1, countPlayerViews())
+        assertSame(
+            "Expected identical Player instance after first DPAD_CENTER in preview",
+            initialPlayer,
+            onPlayer { it },
+        )
+        assertTrue(
+            "Expected player to remain STATE_READY and playing in preview after first DPAD_CENTER",
+            onPlayer { it.playbackState == Player.STATE_READY && it.playWhenReady },
+        )
+
+        // Second DPAD_CENTER on the now-current secondary alias row -> enters fullscreen without another tune.
+        dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected second DPAD_CENTER on now-current secondary alias row to enter fullscreen" },
+        ) { isFullscreen && !nodeExists(hasTestTag("live_preview")) }
+        assertEquals(
+            "Expected second DPAD_CENTER to invoke onEnterFullscreen exactly once",
+            1,
+            fullscreenCalls.get(),
+        )
+        assertEquals(
+            "Expected currentChannel to remain secondary alias in fullscreen",
+            secondAliasChannel,
+            currentChannel,
+        )
+        assertEquals(
+            "Expected second DPAD_CENTER not to invoke onTuneChannel again",
+            listOf(secondAliasChannel),
+            tunedChannels.toList(),
         )
         assertEquals("Expected single PlayerView in fullscreen", 1, countPlayerViews())
         assertSame(
