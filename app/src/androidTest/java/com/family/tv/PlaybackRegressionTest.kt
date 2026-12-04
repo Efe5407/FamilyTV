@@ -633,7 +633,11 @@ class PlaybackRegressionTest {
         )
 
         waitForPlayerReadyWithDuration()
-        ensureHudPrimaryButtonFocused(expectedLabel = strings.pause)
+        val aspectFitLabel = strings.aspectLabel("Fit")
+        val aspectMatcher = hasText("Aspect:", substring = true)
+        val audioMatcher = hasText("Audio:", substring = true)
+        val subtitlesMatcher = hasText("Subtitles:", substring = true)
+        ensureHudPrimaryButtonFocused(expectedLabel = aspectFitLabel)
 
         // HUD visible: Up -> -1 (previous), Down -> +1 (next).
         dispatchKey(KeyEvent.KEYCODE_DPAD_UP)
@@ -662,7 +666,11 @@ class PlaybackRegressionTest {
             timeoutMs = 1_500L,
             pollIntervalMs = 25L,
             failureMessage = { "Expected Live HUD to auto-hide before hidden-HUD channel switch check" },
-        ) { !nodeExists(hasText(strings.pause)) && !nodeExists(hasText(strings.play)) }
+        ) {
+            !nodeExists(aspectMatcher) &&
+                !nodeExists(audioMatcher) &&
+                !nodeExists(subtitlesMatcher)
+        }
 
         dispatchKey(KeyEvent.KEYCODE_DPAD_UP)
         dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN)
@@ -680,8 +688,7 @@ class PlaybackRegressionTest {
         )
 
         // Wake HUD and verify active Audio picker consumes Up/Down without switching channels.
-        ensureHudPrimaryButtonFocused(expectedLabel = strings.pause)
-        val audioMatcher = hasText("Audio:", substring = true)
+        ensureHudPrimaryButtonFocused(expectedLabel = aspectFitLabel)
         composeRule.onNode(audioMatcher).performSemanticsAction(SemanticsActions.RequestFocus)
         waitUntilBounded(
             timeoutMs = 1_000L,
@@ -714,7 +721,6 @@ class PlaybackRegressionTest {
         ) { !nodeExists(hasText(strings.selectAudio)) }
 
         // Open Subtitles picker and verify Up/Down navigate drawer controls without switching channels.
-        val subtitlesMatcher = hasText("Subtitles:", substring = true)
         composeRule.onNode(subtitlesMatcher).performSemanticsAction(SemanticsActions.RequestFocus)
         waitUntilBounded(
             timeoutMs = 1_000L,
@@ -759,7 +765,7 @@ class PlaybackRegressionTest {
     }
 
     @Test
-    fun liveFullscreen_prevNextChannelButtonsAbsent_pauseAudioSubtitlesUsable() {
+    fun liveFullscreen_transportButtonsAbsent_aspectAudioSubtitlesUsable() {
         val server = startMediaServer()
         val switches = CopyOnWriteArrayList<Int>()
         mountPlayerWithSwitchCallback(
@@ -769,9 +775,26 @@ class PlaybackRegressionTest {
         )
 
         waitForPlayerReadyWithDuration()
-        ensureHudPrimaryButtonFocused(expectedLabel = strings.pause)
+        val aspectFitLabel = strings.aspectLabel("Fit")
+        val aspectFillLabel = strings.aspectLabel("Fill")
+        if (!nodeExists(hasText(aspectFitLabel))) {
+            dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        }
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected Live HUD to be visible with '$aspectFitLabel'" },
+        ) { nodeExists(hasText(aspectFitLabel)) }
 
-        // Prev Ch / Next Ch transport buttons must be absent in Live HUD.
+        // Pause/Play and Prev Ch / Next Ch transport buttons must be absent in Live HUD.
+        assertTrue(
+            "Pause transport button '${strings.pause}' must be absent for Live",
+            !nodeExists(hasText(strings.pause)),
+        )
+        assertTrue(
+            "Play transport button '${strings.play}' must be absent for Live",
+            !nodeExists(hasText(strings.play)),
+        )
         assertTrue(
             "Previous channel transport button '${strings.prevCh}' must be absent for Live",
             !nodeExists(hasText(strings.prevCh)),
@@ -781,23 +804,27 @@ class PlaybackRegressionTest {
             !nodeExists(hasText(strings.nextCh)),
         )
 
-        // Pause/Play transport remains usable.
-        composeRule.onNodeWithText(strings.pause).assertIsDisplayed().assertIsFocused()
-        dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        // Aspect: Fit receives initial focus automatically and toggles to Aspect: Fill while staying playing.
         waitUntilBounded(
             timeoutMs = 2_000L,
-            pollIntervalMs = 30L,
-            failureMessage = { "Expected Pause button to pause Live playback" },
-        ) { onPlayer { !it.playWhenReady } && nodeExists(hasText(strings.play)) }
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected '$aspectFitLabel' to automatically receive focus in Live HUD" },
+        ) { isNodeFocused(aspectFitLabel) }
+        composeRule.onNodeWithText(aspectFitLabel).assertIsDisplayed().assertIsFocused()
 
         dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
         waitUntilBounded(
             timeoutMs = 2_000L,
             pollIntervalMs = 30L,
-            failureMessage = { "Expected Play button to resume Live playback" },
-        ) { onPlayer { it.playWhenReady } && nodeExists(hasText(strings.pause)) }
+            failureMessage = { "Expected activating '$aspectFitLabel' to switch to '$aspectFillLabel' while keeping Live playing" },
+        ) { nodeExists(hasText(aspectFillLabel)) && onPlayer { it.playWhenReady } }
+        composeRule.onNodeWithText(aspectFillLabel).assertIsDisplayed()
+        assertTrue(
+            "Expected Live playback to remain playing after toggling aspect ratio",
+            onPlayer { it.playWhenReady },
+        )
 
-        // Audio picker remains usable.
+        // Audio picker remains usable and restores focus to Audio button on Back.
         val audioMatcher = hasText("Audio:", substring = true)
         composeRule.onNode(audioMatcher).assertIsDisplayed()
         composeRule.onNode(audioMatcher).performSemanticsAction(SemanticsActions.RequestFocus)
@@ -818,8 +845,14 @@ class PlaybackRegressionTest {
             pollIntervalMs = 25L,
             failureMessage = { "Expected Back to close Audio track picker" },
         ) { !nodeExists(hasText(strings.selectAudio)) }
+        waitUntilBounded(
+            timeoutMs = 1_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected closing Audio picker to restore focus to Audio button" },
+        ) { isMatcherFocused(audioMatcher) }
+        composeRule.onNode(audioMatcher).assertIsFocused()
 
-        // Subtitles picker remains usable.
+        // Subtitles picker remains usable and restores focus to Subtitles button on Back.
         val subtitlesMatcher = hasText("Subtitles:", substring = true)
         composeRule.onNode(subtitlesMatcher).assertIsDisplayed()
         composeRule.onNode(subtitlesMatcher).performSemanticsAction(SemanticsActions.RequestFocus)
@@ -840,6 +873,76 @@ class PlaybackRegressionTest {
             pollIntervalMs = 25L,
             failureMessage = { "Expected Back to close Subtitles picker" },
         ) { !nodeExists(hasText(strings.selectSubtitles)) }
+        waitUntilBounded(
+            timeoutMs = 1_000L,
+            pollIntervalMs = 25L,
+            failureMessage = { "Expected closing Subtitles picker to restore focus to Subtitles button" },
+        ) { isMatcherFocused(subtitlesMatcher) }
+        composeRule.onNode(subtitlesMatcher).assertIsFocused()
+    }
+
+    @Test
+    fun vodMovies_pausePlayPauseTransport_remainsUsable() {
+        assertVodPausePlayPauseUsable(
+            section = Section.MOVIES,
+            mediaPath = "/vod-movies-transport.mp4",
+        )
+    }
+
+    @Test
+    fun vodSeries_pausePlayPauseTransport_remainsUsable() {
+        assertVodPausePlayPauseUsable(
+            section = Section.SERIES,
+            mediaPath = "/vod-series-transport.mp4",
+        )
+    }
+
+    private fun assertVodPausePlayPauseUsable(
+        section: Section,
+        mediaPath: String,
+    ) {
+        val server = startMediaServer()
+        mountVodPlayer(
+            url = server.url(mediaPath),
+            section = section,
+        )
+
+        waitForPlayerReadyWithDuration()
+        waitUntilBounded(
+            timeoutMs = 3_000L,
+            pollIntervalMs = 30L,
+            failureMessage = { "Expected $section playback to be actively playing before Pause check" },
+        ) { onPlayer { it.playWhenReady && it.isPlaying } }
+
+        ensureHudPrimaryButtonFocused(expectedLabel = strings.pause)
+        composeRule.onNodeWithText(strings.pause).assertIsDisplayed().assertIsFocused()
+
+        // Pause
+        dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 30L,
+            failureMessage = { "Expected Pause transport button to pause $section playback" },
+        ) { onPlayer { !it.playWhenReady && !it.isPlaying } && nodeExists(hasText(strings.play)) && isNodeFocused(strings.play) }
+        composeRule.onNodeWithText(strings.play).assertIsDisplayed().assertIsFocused()
+
+        // Play
+        dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 30L,
+            failureMessage = { "Expected Play transport button to resume $section playback" },
+        ) { onPlayer { it.playWhenReady && it.isPlaying } && nodeExists(hasText(strings.pause)) && isNodeFocused(strings.pause) }
+        composeRule.onNodeWithText(strings.pause).assertIsDisplayed().assertIsFocused()
+
+        // Pause again
+        dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitUntilBounded(
+            timeoutMs = 2_000L,
+            pollIntervalMs = 30L,
+            failureMessage = { "Expected Pause transport button to pause $section playback again" },
+        ) { onPlayer { !it.playWhenReady && !it.isPlaying } && nodeExists(hasText(strings.play)) && isNodeFocused(strings.play) }
+        composeRule.onNodeWithText(strings.play).assertIsDisplayed().assertIsFocused()
     }
 
     @Test

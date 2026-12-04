@@ -303,7 +303,7 @@ fun PlayerScreen(
         }
     }
 
-    // Focus the primary transport button whenever the HUD appears (or retry if an error is shown)
+    // Focus the first HUD control whenever the HUD appears (or retry if an error is shown)
     LaunchedEffect(hudVisible, embedded) {
         if (embedded) return@LaunchedEffect
         if (hudVisible) {
@@ -801,25 +801,25 @@ fun PlayerScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Button(
-                            onClick = {
-                                hudInteractionTick++
-                                if (player.isPlaying) {
-                                    player.pause()
-                                } else {
-                                    if (player.playbackState == Player.STATE_ENDED) {
-                                        player.seekToDefaultPosition()
-                                        positionMs = 0L
-                                    }
-                                    player.play()
-                                }
-                            },
-                            modifier = Modifier.focusRequester(primaryControlFocus),
-                        ) {
-                            Text(if (isPlaying) strings.pause else strings.play)
-                        }
-
                         if (!isLive) {
+                            Button(
+                                onClick = {
+                                    hudInteractionTick++
+                                    if (player.isPlaying) {
+                                        player.pause()
+                                    } else {
+                                        if (player.playbackState == Player.STATE_ENDED) {
+                                            player.seekToDefaultPosition()
+                                            positionMs = 0L
+                                        }
+                                        player.play()
+                                    }
+                                },
+                                modifier = Modifier.focusRequester(primaryControlFocus),
+                            ) {
+                                Text(if (isPlaying) strings.pause else strings.play)
+                            }
+
                             OutlinedButton(
                                 onClick = {
                                     hudInteractionTick++
@@ -843,7 +843,8 @@ fun PlayerScreen(
                             onClick = {
                                 hudInteractionTick++
                                 aspectIndex = (aspectIndex + 1) % AspectOption.entries.size
-                            }
+                            },
+                            modifier = if (isLive) Modifier.focusRequester(primaryControlFocus) else Modifier,
                         ) {
                             Text(strings.aspectLabel(currentAspect.modeName))
                         }
