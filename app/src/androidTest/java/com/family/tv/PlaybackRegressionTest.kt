@@ -882,6 +882,118 @@ class PlaybackRegressionTest {
     }
 
     @Test
+    fun liveFullscreen_hudHidesAfterThreeSeconds_andInteractionResetsTimeout() {
+        val server = startMediaServer()
+        val switches = CopyOnWriteArrayList<Int>()
+        mountPlayerWithSwitchCallback(
+            url = server.url("/live-hud-timer.mp4"),
+            section = Section.LIVE,
+            onSwitchChannel = { delta -> switches.add(delta) },
+        )
+
+        waitForPlayerReadyWithDuration()
+        val aspectFitLabel = strings.aspectLabel("Fit")
+        val aspectMatcher = hasText(aspectFitLabel)
+        val audioMatcher = hasText("Audio:", substring = true)
+        val subtitlesMatcher = hasText("Subtitles:", substring = true)
+
+        withManualComposeClock {
+            // Settle any initial startup HUD to hidden so the 3000ms timing window starts cleanly at t = 0.
+            composeRule.mainClock.advanceTimeBy(5_000L)
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+            assertTrue(
+                "Expected initial Live HUD to be hidden before starting 3000ms timing window",
+                !nodeExists(aspectMatcher) && !nodeExists(audioMatcher) && !nodeExists(subtitlesMatcher),
+            )
+
+            // Establish HUD visible and Aspect automatically focused at t = 0.
+            val firstWakeMs = composeRule.mainClock.currentTime
+            dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+            advanceComposeFramesUntil(
+                maxVirtualMs = 300L,
+                failureMessage = { "Expected DPAD_CENTER to show Live HUD and focus '$aspectFitLabel'" },
+            ) { nodeExists(aspectMatcher) && isNodeFocused(aspectFitLabel) }
+            composeRule.onNodeWithText(aspectFitLabel).assertIsDisplayed().assertIsFocused()
+
+            // At ~2800ms virtual time, Live HUD must still be visible.
+            val elapsedAfterFirstWake = composeRule.mainClock.currentTime - firstWakeMs
+            assertTrue(
+                "Test timing window missed: Live HUD wake took ${elapsedAfterFirstWake}ms (>= 300ms)",
+                elapsedAfterFirstWake < 300L,
+            )
+            composeRule.mainClock.advanceTimeBy((2_800L - elapsedAfterFirstWake).coerceAtLeast(0L))
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(aspectFitLabel).assertIsDisplayed().assertIsFocused()
+            composeRule.onNode(audioMatcher).assertIsDisplayed()
+
+            // Past 3000ms (with small frame tolerance < 3500ms), Live HUD must be hidden.
+            val elapsedBeforeFirstHide = composeRule.mainClock.currentTime - firstWakeMs
+            composeRule.mainClock.advanceTimeBy((3_200L - elapsedBeforeFirstHide).coerceAtLeast(0L))
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+            val elapsedAtFirstHide = composeRule.mainClock.currentTime - firstWakeMs
+            assertTrue(
+                "Expected Live HUD hide check below 3500ms virtual time, actual=${elapsedAtFirstHide}ms",
+                elapsedAtFirstHide < 3_500L,
+            )
+            assertTrue(
+                "Expected Live HUD to auto-hide after 3000ms (checked at ${elapsedAtFirstHide}ms)",
+                !nodeExists(aspectMatcher) && !nodeExists(audioMatcher) && !nodeExists(subtitlesMatcher),
+            )
+
+            // Wake with DPAD_CENTER and verify Aspect automatically receives focus.
+            val secondWakeMs = composeRule.mainClock.currentTime
+            dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+            advanceComposeFramesUntil(
+                maxVirtualMs = 300L,
+                failureMessage = { "Expected DPAD_CENTER to wake hidden Live HUD and focus '$aspectFitLabel'" },
+            ) { nodeExists(aspectMatcher) && isNodeFocused(aspectFitLabel) }
+            composeRule.onNodeWithText(aspectFitLabel).assertIsDisplayed().assertIsFocused()
+
+            // Advance 2000ms, then interact via DPAD_RIGHT to Audio (not Up/Down switching).
+            val elapsedAfterSecondWake = composeRule.mainClock.currentTime - secondWakeMs
+            composeRule.mainClock.advanceTimeBy((2_000L - elapsedAfterSecondWake).coerceAtLeast(0L))
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(aspectFitLabel).assertIsDisplayed().assertIsFocused()
+
+            val interactionMs = composeRule.mainClock.currentTime
+            dispatchKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+            advanceComposeFramesUntil(
+                maxVirtualMs = 300L,
+                failureMessage = { "Expected DPAD_RIGHT from Aspect to focus Audio button in Live HUD" },
+            ) { isMatcherFocused(audioMatcher) }
+            composeRule.onNode(audioMatcher).assertIsDisplayed().assertIsFocused()
+            assertTrue(
+                "Expected DPAD_RIGHT interaction not to switch Live channels, actual=${switches.toList()}",
+                switches.isEmpty(),
+            )
+
+            // Advance another 2000ms (~4000ms since wake, ~2000ms since interaction): timer reset keeps HUD visible.
+            val elapsedAfterInteraction = composeRule.mainClock.currentTime - interactionMs
+            composeRule.mainClock.advanceTimeBy((2_000L - elapsedAfterInteraction).coerceAtLeast(0L))
+            composeRule.waitForIdle()
+            composeRule.onNode(audioMatcher).assertIsDisplayed().assertIsFocused()
+            composeRule.onNodeWithText(aspectFitLabel).assertIsDisplayed()
+
+            // Advance past 3000ms since last interaction (< 3500ms): Live HUD must now hide.
+            val elapsedBeforeSecondHide = composeRule.mainClock.currentTime - interactionMs
+            composeRule.mainClock.advanceTimeBy((3_200L - elapsedBeforeSecondHide).coerceAtLeast(0L))
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+            val elapsedAtSecondHide = composeRule.mainClock.currentTime - interactionMs
+            assertTrue(
+                "Expected post-interaction Live HUD hide check below 3500ms, actual=${elapsedAtSecondHide}ms",
+                elapsedAtSecondHide < 3_500L,
+            )
+            assertTrue(
+                "Expected Live HUD to auto-hide after 3000ms since last interaction (checked at ${elapsedAtSecondHide}ms)",
+                !nodeExists(aspectMatcher) && !nodeExists(audioMatcher) && !nodeExists(subtitlesMatcher),
+            )
+        }
+    }
+
+    @Test
     fun vodMovies_pausePlayPauseTransport_remainsUsable() {
         assertVodPausePlayPauseUsable(
             section = Section.MOVIES,
@@ -895,6 +1007,91 @@ class PlaybackRegressionTest {
             section = Section.SERIES,
             mediaPath = "/vod-series-transport.mp4",
         )
+    }
+
+    @Test
+    fun vodMovies_hudAutoHideRemains4500Ms() {
+        assertVodHudHidesAfter4500Ms(
+            section = Section.MOVIES,
+            mediaPath = "/vod-movies-hud-timer.mp4",
+        )
+    }
+
+    @Test
+    fun vodSeries_hudAutoHideRemains4500Ms() {
+        assertVodHudHidesAfter4500Ms(
+            section = Section.SERIES,
+            mediaPath = "/vod-series-hud-timer.mp4",
+        )
+    }
+
+    private fun assertVodHudHidesAfter4500Ms(
+        section: Section,
+        mediaPath: String,
+    ) {
+        val server = startMediaServer()
+        mountVodPlayer(
+            url = server.url(mediaPath),
+            section = section,
+        )
+
+        waitForPlayerReadyWithDuration()
+        waitUntilBounded(
+            timeoutMs = 3_000L,
+            pollIntervalMs = 30L,
+            failureMessage = { "Expected $section playback to be actively playing before HUD timer check" },
+        ) { onPlayer { it.playWhenReady && it.isPlaying } }
+
+        val pauseMatcher = hasText(strings.pause)
+        val aspectMatcher = hasText("Aspect:", substring = true)
+
+        withManualComposeClock {
+            // Settle any initial startup HUD to hidden so the 4500ms timing window starts cleanly at t = 0.
+            composeRule.mainClock.advanceTimeBy(5_000L)
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+            assertTrue(
+                "Expected initial $section HUD to be hidden before starting 4500ms timing window",
+                !nodeExists(pauseMatcher) && !nodeExists(aspectMatcher),
+            )
+
+            val wakeMs = composeRule.mainClock.currentTime
+            dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+            advanceComposeFramesUntil(
+                maxVirtualMs = 300L,
+                failureMessage = { "Expected DPAD_CENTER to show $section HUD and focus '${strings.pause}'" },
+            ) { nodeExists(pauseMatcher) && isNodeFocused(strings.pause) }
+            composeRule.onNodeWithText(strings.pause).assertIsDisplayed().assertIsFocused()
+
+            // Past Live's 3000ms threshold (at ~3500ms), VOD/Series HUD must remain visible.
+            val elapsedAfterWake = composeRule.mainClock.currentTime - wakeMs
+            composeRule.mainClock.advanceTimeBy((3_500L - elapsedAfterWake).coerceAtLeast(0L))
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(strings.pause).assertIsDisplayed().assertIsFocused()
+            composeRule.onNode(aspectMatcher).assertIsDisplayed()
+
+            // Just before 4500ms (at ~4300ms), VOD/Series HUD must still be visible.
+            val elapsedBefore4300 = composeRule.mainClock.currentTime - wakeMs
+            composeRule.mainClock.advanceTimeBy((4_300L - elapsedBefore4300).coerceAtLeast(0L))
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(strings.pause).assertIsDisplayed()
+            composeRule.onNode(aspectMatcher).assertIsDisplayed()
+
+            // Past 4500ms (with small frame tolerance < 5000ms), VOD/Series HUD must be hidden.
+            val elapsedBeforeHide = composeRule.mainClock.currentTime - wakeMs
+            composeRule.mainClock.advanceTimeBy((4_700L - elapsedBeforeHide).coerceAtLeast(0L))
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+            val elapsedAtHide = composeRule.mainClock.currentTime - wakeMs
+            assertTrue(
+                "Expected $section HUD hide check below 5000ms virtual time, actual=${elapsedAtHide}ms",
+                elapsedAtHide < 5_000L,
+            )
+            assertTrue(
+                "Expected $section HUD to auto-hide after 4500ms (checked at ${elapsedAtHide}ms)",
+                !nodeExists(pauseMatcher) && !nodeExists(aspectMatcher),
+            )
+        }
     }
 
     private fun assertVodPausePlayPauseUsable(

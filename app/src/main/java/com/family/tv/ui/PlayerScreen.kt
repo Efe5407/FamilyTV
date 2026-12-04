@@ -293,10 +293,10 @@ fun PlayerScreen(
         }
     }
 
-    // Auto-hide HUD after 4.5s of inactivity when no picker or active scrub is open
-    LaunchedEffect(embedded, hudVisible, hudInteractionTick, activePicker, errorMessage, scrubPreviewMs) {
+    // Auto-hide HUD after 3s (Live) or 4.5s (VOD/Series) of inactivity when no picker or active scrub is open
+    LaunchedEffect(embedded, isLive, hudVisible, hudInteractionTick, activePicker, errorMessage, scrubPreviewMs) {
         if (!embedded && hudVisible && activePicker == ActivePicker.NONE && errorMessage == null && scrubPreviewMs == null) {
-            delay(4_500)
+            delay(if (isLive) 3_000L else 4_500L)
             hudVisible = false
             isScrubberFocused = false
             runCatching { rootFocusRequester.requestFocus() }

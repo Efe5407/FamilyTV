@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="300dp"
+    android:viewportWidth="320"
+    android:viewportHeight="300">
+
+    <!-- Layered coral/dark broadcast studio backdrop planes (x=38..282, y=50..182) -->
+    <path
+        android:fillAlpha="0.16"
+        android:fillColor="#EF4444"
+        android:pathData="M42,88 L194,50 L280,104 L254,180 L64,174 Z" />
+    <path
+        android:fillAlpha="0.22"
+        android:fillColor="#991B1B"
+        android:pathData="M52,126 L268,78 L280,168 L44,178 Z" />
+
+    <!-- Broadcast antenna mast and concentric signal rings (top-right, x=196..274, y=46..118) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M214,84 L232,64"
+        android:strokeColor="#94A3B8"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M232,60.5 A3.5,3.5 0 1,0 232,67.5 A3.5,3.5 0 1,0 232,60.5 Z" />
+
+    <!-- Concentric broadcast signal arcs -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M242,54 C249,59 252,67 249,76"
+        android:strokeColor="#F87171"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M251,48 C262,56 266,70 261,84"
+        android:strokeAlpha="0.72"
+        android:strokeColor="#EF4444"
+        android:strokeLineCap="round"
+        android:strokeWidth="3" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M261,46 C274,56 279,73 273,90"
+        android:strokeAlpha="0.42"
+        android:strokeColor="#FCA5A5"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.6" />
+
+    <!-- Studio broadcast monitor shadow -->
+    <path
+        android:fillAlpha="0.45"
+        android:fillColor="#070A12"
+        android:pathData="M78,80 H218 C224.6,80 230,85.4 230,92 V164 C230,170.6 224.6,176 218,176 H78 C71.4,176 66,170.6 66,164 V92 C66,85.4 71.4,80 78,80 Z" />
+
+    <!-- Studio broadcast monitor chassis (x=62..224, y=72..168) -->
+    <path
+        android:fillColor="#141C2E"
+        android:pathData="M74,72 H212 C218.6,72 224,77.4 224,84 V156 C224,162.6 218.6,168 212,168 H74 C67.4,168 62,162.6 62,156 V84 C62,77.4 67.4,72 74,72 Z"
+        android:strokeColor="#334155"
+        android:strokeWidth="2.5" />
+
+    <!-- Inner screen surface -->
+    <path
+        android:fillColor="#1D2740"
+        android:pathData="M77,81 H209 C212.3,81 215,83.7 215,87 V153 C215,156.3 212.3,159 209,159 H77 C73.7,159 71,156.3 71,153 V87 C71,83.7 73.7,81 77,81 Z" />
+    <path
+        android:fillAlpha="0.45"
+        android:fillColor="#263455"
+        android:pathData="M77,81 H162 L122,159 H77 C73.7,159 71,156.3 71,153 V87 C71,83.7 73.7,81 77,81 Z" />
+
+    <!-- On-air LIVE beacon motif (red dot + halo + 3 signal bars, no raster text) -->
+    <path
+        android:fillAlpha="0.28"
+        android:fillColor="#EF4444"
+        android:pathData="M91,92 A9,9 0 1,0 91,110 A9,9 0 1,0 91,92 Z" />
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M91,96 A5,5 0 1,0 91,106 A5,5 0 1,0 91,96 Z" />
+    <path
+        android:fillColor="#FCA5A5"
+        android:pathData="M104,98.5 H122 V103.5 H104 Z" />
+
+    <!-- Broadcast waveform / equalizer bars inside screen -->
+    <path
+        android:fillColor="#F87171"
+        android:pathData="M96,128 H106 V149 H96 Z" />
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M113,115 H123 V149 H113 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M130,103 H140 V149 H130 Z" />
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M147,118 H157 V149 H147 Z" />
+    <path
+        android:fillColor="#F87171"
+        android:pathData="M164,109 H174 V149 H164 Z" />
+    <path
+        android:fillColor="#FCA5A5"
+        android:pathData="M181,124 H191 V149 H181 Z" />
+
+    <!-- Monitor pedestal & coral trim -->
+    <path
+        android:fillColor="#27344D"
+        android:pathData="M134,168 H152 V178 H134 Z" />
+    <path
+        android:fillColor="#334155"
+        android:pathData="M112,177 H174 C175.7,177 177,178.3 177,180 V182 H109 V180 C109,178.3 110.3,177 112,177 Z" />
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M126,180 H160 V182.5 H126 Z" />
+
+</vector>

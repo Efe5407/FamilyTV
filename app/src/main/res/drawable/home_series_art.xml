@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="300dp"
+    android:viewportWidth="320"
+    android:viewportHeight="300">
+
+    <!-- Subtle emerald ambient depth plane (x=40..280, y=48..184) -->
+    <path
+        android:fillAlpha="0.14"
+        android:fillColor="#10B981"
+        android:pathData="M48,164 L104,54 L278,66 L262,178 Z" />
+
+    <!-- Back episode panel (top-right, receding depth: x=138..274, y=50..128) -->
+    <path
+        android:fillColor="#122425"
+        android:pathData="M148,50 H264 C269.5,50 274,54.5 274,60 V118 C274,123.5 269.5,128 264,128 H148 C142.5,128 138,123.5 138,118 V60 C138,54.5 142.5,50 148,50 Z"
+        android:strokeColor="#059669"
+        android:strokeWidth="2" />
+    <!-- Back panel abstract scene & thin progress track -->
+    <path
+        android:fillAlpha="0.35"
+        android:fillColor="#10B981"
+        android:pathData="M148,60 H264 V104 H148 Z" />
+    <path
+        android:fillColor="#0B191B"
+        android:pathData="M150,114 H262 V119 H150 Z" />
+    <path
+        android:fillColor="#059669"
+        android:pathData="M150,114 H244 V119 H150 Z" />
+
+    <!-- Middle episode panel shadow -->
+    <path
+        android:fillAlpha="0.45"
+        android:fillColor="#070B10"
+        android:pathData="M104,78 H238 C243.5,78 248,82.5 248,88 V148 C248,153.5 243.5,158 238,158 H104 C98.5,158 94,153.5 94,148 V88 C94,82.5 98.5,78 104,78 Z" />
+
+    <!-- Middle episode panel (x=92..234, y=72..152) -->
+    <path
+        android:fillColor="#152D2F"
+        android:pathData="M102,72 H224 C229.5,72 234,76.5 234,82 V142 C234,147.5 229.5,152 224,152 H102 C96.5,152 92,147.5 92,142 V82 C92,76.5 96.5,72 102,72 Z"
+        android:strokeColor="#10B981"
+        android:strokeWidth="2.2" />
+    <!-- Middle panel geometric frame + progress bar -->
+    <path
+        android:fillColor="#1D3D3F"
+        android:pathData="M102,82 H224 V128 H102 Z" />
+    <path
+        android:fillAlpha="0.4"
+        android:fillColor="#34D399"
+        android:pathData="M102,128 L142,96 L176,118 L204,92 L224,112 V128 Z" />
+    <path
+        android:fillColor="#0B191B"
+        android:pathData="M104,137 H222 V143 H104 Z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M104,137 H184 V143 H104 Z" />
+
+    <!-- Front hero episode panel shadow -->
+    <path
+        android:fillAlpha="0.5"
+        android:fillColor="#060A0F"
+        android:pathData="M62,102 H198 C203.5,102 208,106.5 208,112 V176 C208,181.5 203.5,186 198,186 H62 C56.5,186 52,181.5 52,176 V112 C52,106.5 56.5,102 62,102 Z" />
+
+    <!-- Front hero episode panel (x=48..194, y=96..180) -->
+    <path
+        android:fillColor="#173337"
+        android:pathData="M58,96 H184 C189.5,96 194,100.5 194,106 V170 C194,175.5 189.5,180 184,180 H58 C52.5,180 48,175.5 48,170 V106 C48,100.5 52.5,96 58,96 Z"
+        android:strokeColor="#34D399"
+        android:strokeWidth="2.5" />
+
+    <!-- Front panel thumbnail art (layered horizon & chapter dots, not a TV logo) -->
+    <path
+        android:fillColor="#204549"
+        android:pathData="M58,106 H184 V154 H58 Z" />
+    <path
+        android:fillAlpha="0.55"
+        android:fillColor="#10B981"
+        android:pathData="M58,154 L96,124 L132,144 L160,118 L184,138 V154 Z" />
+    <path
+        android:fillColor="#D1FAE5"
+        android:pathData="M74,114 A5,5 0 1,0 74,124 A5,5 0 1,0 74,114 Z" />
+
+    <!-- Season/episode indicator pills on top-right of front card -->
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M144,114 H158 V119 H144 Z" />
+    <path
+        android:fillColor="#A7F3D0"
+        android:pathData="M162,114 H174 V119 H162 Z" />
+
+    <!-- Front panel episode progress bar -->
+    <path
+        android:fillColor="#0B191B"
+        android:pathData="M60,164 H182 V171 H60 Z" />
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M60,164 H146 V171 H60 Z" />
+
+</vector>

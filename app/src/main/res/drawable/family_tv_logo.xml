@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Cinematic near-black navy base -->
+    <path
+        android:fillColor="#0E121D"
+        android:pathData="M0,0 H108 V108 H0 Z" />
+
+    <!-- Subtle layered depth planes -->
+    <path
+        android:fillColor="#161E31"
+        android:pathData="M0,0 H108 V50 L0,76 Z" />
+    <path
+        android:fillColor="#121826"
+        android:pathData="M14,14 H94 V94 H14 Z" />
+
+    <!-- Subtle section-color corner ambient accents (outside safe core) -->
+    <path
+        android:fillAlpha="0.16"
+        android:fillColor="#EF4444"
+        android:pathData="M0,0 H42 L18,34 H0 Z" />
+    <path
+        android:fillAlpha="0.16"
+        android:fillColor="#3B82F6"
+        android:pathData="M70,0 H108 V40 L84,18 Z" />
+    <path
+        android:fillAlpha="0.14"
+        android:fillColor="#10B981"
+        android:pathData="M68,108 H108 V74 L84,96 Z" />
+
+    <!-- Geometric rounded TV screen interior (safe zone x=25..83, y=26..68) -->
+    <path
+        android:fillColor="#1A2338"
+        android:pathData="M33,26 H75 C79.4,26 83,29.6 83,34 V60 C83,64.4 79.4,68 75,68 H33 C28.6,68 25,64.4 25,60 V34 C25,29.6 28.6,26 33,26 Z" />
+
+    <!-- Soft diagonal screen sheen -->
+    <path
+        android:fillAlpha="0.5"
+        android:fillColor="#24314E"
+        android:pathData="M33,26 H64 L44,68 H33 C28.6,68 25,64.4 25,60 V34 C25,29.6 28.6,26 33,26 Z" />
+
+    <!-- Rounded TV bezel outline -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M33,26 H75 C79.4,26 83,29.6 83,34 V60 C83,64.4 79.4,68 75,68 H33 C28.6,68 25,64.4 25,60 V34 C25,29.6 28.6,26 33,26 Z"
+        android:strokeColor="#E2E8F0"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.2" />
+
+    <!-- Play triangle subtle coral offset + crisp white foreground -->
+    <path
+        android:fillAlpha="0.85"
+        android:fillColor="#EF4444"
+        android:pathData="M48.5,38.5 L64.5,47.5 L48.5,56.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M47,37.5 L63,46.5 L47,55.5 Z" />
+
+    <!-- Three-section accent bar forming sleek TV stand -->
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M33,72 H46 V74.6 H33 Z" />
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M47.5,72 H60.5 V74.6 H47.5 Z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M62,72 H75 V74.6 H62 Z" />
+
+    <!-- Three subtle family figures/dots below the stand (y=77..86, within safe zone) -->
+    <!-- Left figure (coral accent) -->
+    <path
+        android:fillColor="#F87171"
+        android:pathData="M41.5,77.6 A2.4,2.4 0 1,0 41.5,82.4 A2.4,2.4 0 1,0 41.5,77.6 Z" />
+    <path
+        android:fillColor="#F87171"
+        android:pathData="M36.8,86 C36.8,83.5 38.9,82.4 41.5,82.4 C44.1,82.4 46.2,83.5 46.2,86 Z" />
+
+    <!-- Center figure (bright silver/blue accent, slightly taller) -->
+    <path
+        android:fillColor="#93C5FD"
+        android:pathData="M54,76.4 A2.8,2.8 0 1,0 54,82 A2.8,2.8 0 1,0 54,76.4 Z" />
+    <path
+        android:fillColor="#93C5FD"
+        android:pathData="M48.4,86 C48.4,83.1 50.9,81.8 54,81.8 C57.1,81.8 59.6,83.1 59.6,86 Z" />
+
+    <!-- Right figure (emerald accent) -->
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M66.5,77.6 A2.4,2.4 0 1,0 66.5,82.4 A2.4,2.4 0 1,0 66.5,77.6 Z" />
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M61.8,86 C61.8,83.5 63.9,82.4 66.5,82.4 C69.1,82.4 71.2,83.5 71.2,86 Z" />
+
+</vector>

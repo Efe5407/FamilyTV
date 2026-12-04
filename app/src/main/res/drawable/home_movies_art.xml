@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="300dp"
+    android:viewportWidth="320"
+    android:viewportHeight="300">
+
+    <!-- Restrained cinema spotlight beam plane (x=36..284, y=46..184) -->
+    <path
+        android:fillAlpha="0.16"
+        android:fillColor="#3B82F6"
+        android:pathData="M40,56 L186,46 L282,126 L246,184 L54,168 Z" />
+    <path
+        android:fillAlpha="0.14"
+        android:fillColor="#93C5FD"
+        android:pathData="M44,58 L142,48 L244,176 L112,180 Z" />
+
+    <!-- Sweeping perforated filmstrip ribbon behind clapperboard (x=42..282, y=108..174) -->
+    <path
+        android:fillColor="#18233B"
+        android:pathData="M42,134 Q160,104 280,126 L276,166 Q160,144 46,174 Z"
+        android:strokeColor="#3B82F6"
+        android:strokeWidth="1.8" />
+
+    <!-- Filmstrip frame windows -->
+    <path
+        android:fillAlpha="0.35"
+        android:fillColor="#60A5FA"
+        android:pathData="M56,142 L84,136 L86,158 L58,164 Z" />
+    <path
+        android:fillAlpha="0.35"
+        android:fillColor="#60A5FA"
+        android:pathData="M234,128 L264,132 L262,154 L232,150 Z" />
+
+    <!-- Filmstrip sprocket perforations -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M54,135 H61 V139 H54 Z M72,131 H79 V135 H72 Z M242,123 H249 V127 H242 Z M260,126 H267 V130 H260 Z" />
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M56,165 H63 V169 H56 Z M74,161 H81 V165 H74 Z M238,154 H245 V158 H238 Z M256,157 H263 V161 H256 Z" />
+
+    <!-- Clapperboard drop shadow -->
+    <path
+        android:fillAlpha="0.45"
+        android:fillColor="#070A12"
+        android:pathData="M104,104 H228 V176 C228,180.4 224.4,184 220,184 H112 C107.6,184 104,180.4 104,176 Z" />
+
+    <!-- Clapperboard lower slate body (x=96..224, y=98..178) -->
+    <path
+        android:fillColor="#141E33"
+        android:pathData="M96,98 H224 V170 C224,174.4 220.4,178 216,178 H104 C99.6,178 96,174.4 96,170 Z"
+        android:strokeColor="#60A5FA"
+        android:strokeWidth="2.2" />
+
+    <!-- Subtle slate grid dividers inside clapperboard (no text) -->
+    <path
+        android:fillColor="#263554"
+        android:pathData="M108,118 H212 V122 H108 Z M108,138 H212 V141 H108 Z M108,156 H178 V159 H108 Z" />
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M108,118 H148 V122 H108 Z" />
+    <path
+        android:fillAlpha="0.65"
+        android:fillColor="#94A3B8"
+        android:pathData="M148,138 V170 H151 V138 Z M184,138 V170 H187 V138 Z" />
+
+    <!-- Lower stationary clapper strip -->
+    <path
+        android:fillColor="#1E2B47"
+        android:pathData="M96,94 H224 V106 H96 Z" />
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M108,94 H122 L114,106 H100 Z M138,94 H152 L144,106 H130 Z M168,94 H182 L174,106 H160 Z M198,94 H212 L204,106 H190 Z" />
+
+    <!-- Hinged upper clapper arm tilted open with alternating white/blue diagonal slate -->
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M94,81 L219,56 L223,74 L98,99 Z" />
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M111,77.6 L126,74.6 L120,94.6 L105,97.6 Z M143,71.2 L158,68.2 L152,88.2 L137,91.2 Z M175,64.8 L190,61.8 L184,81.8 L169,84.8 Z M205,58.8 L218,56.2 L214,75.8 L201,78.4 Z" />
+
+    <!-- Metallic hinge rivet -->
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M102,93 A3.5,3.5 0 1,0 102,100 A3.5,3.5 0 1,0 102,93 Z" />
+
+</vector>
