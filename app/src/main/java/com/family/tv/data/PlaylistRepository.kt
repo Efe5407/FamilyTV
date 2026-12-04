@@ -216,7 +216,7 @@ class PlaylistRepository(private val context: Context) {
             putStringSet("items", prefs.getStringSet("items", emptySet())!! - e)
             if (prefs.getString("last_source", null) == e) {
                 remove("last_source")
-                runCatching { cacheFile.delete() }
+                runCatching { cacheFile.delete() }.fold(onSuccess = {}, onFailure = {})
             }
         }
     }
@@ -291,7 +291,7 @@ class PlaylistRepository(private val context: Context) {
 
     fun discardStagedCache(stagedFile: File?) {
         if (stagedFile != null) {
-            runCatching { stagedFile.delete() }
+            runCatching { stagedFile.delete() }.fold(onSuccess = {}, onFailure = {})
         }
     }
 
@@ -400,7 +400,7 @@ class PlaylistRepository(private val context: Context) {
 
     // ---- watch progress ----
     fun allProgress(): Map<String, WatchProgress> = runCatching {
-        val root = JSONObject(prefs.getString(scopedKey("watch_progress"), "{}"))
+        val root = JSONObject(prefs.getString(scopedKey("watch_progress"), "{}") ?: "{}")
         buildMap {
             root.keys().forEach { url ->
                 val obj = root.optJSONObject(url) ?: return@forEach
@@ -414,7 +414,7 @@ class PlaylistRepository(private val context: Context) {
     fun saveProgress(url: String, positionMs: Long, durationMs: Long): Map<String, WatchProgress> {
         if (url.isBlank() || durationMs <= 0L) return allProgress()
         val key = scopedKey("watch_progress")
-        val root = runCatching { JSONObject(prefs.getString(key, "{}")) }.getOrDefault(JSONObject())
+        val root = runCatching { JSONObject(prefs.getString(key, "{}") ?: "{}") }.getOrDefault(JSONObject())
         val ratio = positionMs.toFloat() / durationMs.toFloat()
         if (positionMs < 5_000L) {
             return allProgress()
@@ -428,7 +428,7 @@ class PlaylistRepository(private val context: Context) {
     }
 
     fun seriesEpisodeMap(): Map<Int, String> = runCatching {
-        val root = JSONObject(prefs.getString(scopedKey("series_last_ep"), "{}"))
+        val root = JSONObject(prefs.getString(scopedKey("series_last_ep"), "{}") ?: "{}")
         buildMap {
             root.keys().forEach { k ->
                 val id = k.toIntOrNull() ?: return@forEach
@@ -440,7 +440,7 @@ class PlaylistRepository(private val context: Context) {
 
     fun recordSeriesEpisode(seriesId: Int, episodeUrl: String): Map<Int, String> {
         val key = scopedKey("series_last_ep")
-        val root = runCatching { JSONObject(prefs.getString(key, "{}")) }.getOrDefault(JSONObject())
+        val root = runCatching { JSONObject(prefs.getString(key, "{}") ?: "{}") }.getOrDefault(JSONObject())
         root.put(seriesId.toString(), episodeUrl)
         prefs.edit { putString(key, root.toString()) }
         return seriesEpisodeMap()
@@ -515,7 +515,7 @@ class PlaylistRepository(private val context: Context) {
                 source,
                 client.newCall(req).execute().use { r ->
                     if (!r.isSuccessful) error("HTTP ${r.code}")
-                    M3uParser.parse(r.body!!.charStream().buffered())
+                    M3uParser.parse(r.body.charStream().buffered())
                 },
             )
             FetchedPlaylist(source, channels, null)

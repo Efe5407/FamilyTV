@@ -57,12 +57,12 @@ class MetadataRegressionTest {
             if (activeStore != null) {
                 runOnMain { activeStore.clear() }
             }
-        }
+        }.fold(onSuccess = {}, onFailure = {})
         val activeServer = server
         server = null
         if (activeServer != null) {
-            runCatching { activeServer.awaitIdle(TIMEOUT_MS) }
-            runCatching { activeServer.close() }
+            runCatching { activeServer.awaitIdle(TIMEOUT_MS) }.fold(onSuccess = {}, onFailure = {})
+            runCatching { activeServer.close() }.fold(onSuccess = {}, onFailure = {})
         }
         clearPersistedState()
     }

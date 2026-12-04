@@ -53,7 +53,7 @@ class ParentalPlaybackRegressionTest {
                 storesToClear.forEach(ViewModelStore::clear)
             }
         }
-        servers.forEach { runCatching { it.close() } }
+        servers.forEach { runCatching { it.close() }.fold(onSuccess = {}, onFailure = {}) }
         servers.clear()
         resetTestState()
     }
@@ -238,7 +238,7 @@ class ParentalPlaybackRegressionTest {
             it.series == catalog.adultSeries && (it.episodes?.size ?: 0) >= 2
         }
         val ep1 = loadedSeries.episodes!![0]
-        val ep2 = loadedSeries.episodes!![1]
+        val ep2 = loadedSeries.episodes[1]
 
         // 1) Enabling PIN before playEpisode() must deny playback and history recording.
         onMain { vm.setParentalPin(PIN_PRIMARY) }
@@ -300,7 +300,7 @@ class ParentalPlaybackRegressionTest {
             it.series == catalog.adultSeries && (it.episodes?.size ?: 0) >= 2
         }
         val ep1 = loadedSeries.episodes!![0]
-        val ep2 = loadedSeries.episodes!![1]
+        val ep2 = loadedSeries.episodes[1]
         val seriesKey = PlaylistRepository.channelKey(catalog.adultSeries)
 
         onMain { vm.playEpisode(ep1) }
@@ -613,7 +613,7 @@ class ParentalPlaybackRegressionTest {
             .edit()
             .clear()
             .commit()
-        runCatching { File(app.filesDir, "playlist_cache.json").delete() }
+        runCatching { File(app.filesDir, "playlist_cache.json").delete() }.fold(onSuccess = {}, onFailure = {})
     }
 
     private companion object {

@@ -61,7 +61,7 @@ fun SetupScreen(
             is PendingRemovalFocus.SourceItem -> sourceFocusRequesters[pending.source] ?: demoFocusRequester
             is PendingRemovalFocus.Demo -> demoFocusRequester
         }
-        runCatching { requester.requestFocus() }
+        runCatching { requester.requestFocus() }.fold(onSuccess = {}, onFailure = {})
         pendingRemovalFocus = null
     }
 
@@ -113,7 +113,7 @@ fun SetupScreen(
 
             state.saved.forEachIndexed { index, s ->
                 key(s) {
-                    val loadFocusRequester = sourceFocusRequesters.getOrPut(s) { FocusRequester() }
+                    val loadFocusRequester = remember(s) { sourceFocusRequesters.getOrPut(s) { FocusRequester() } }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),

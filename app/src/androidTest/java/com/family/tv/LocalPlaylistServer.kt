@@ -64,15 +64,15 @@ internal class LocalPlaylistServer(
                         out.write(headers.toByteArray(StandardCharsets.US_ASCII))
                     }
                     out.flush()
-                }
+                }.fold(onSuccess = {}, onFailure = {})
             }
         }
     }
 
     override fun close() {
         running.set(false)
-        runCatching { serverSocket.close() }
-        runCatching { thread.join(1_000) }
+        runCatching { serverSocket.close() }.fold(onSuccess = {}, onFailure = {})
+        runCatching { thread.join(1_000) }.fold(onSuccess = {}, onFailure = {})
     }
 
     companion object {

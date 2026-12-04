@@ -105,7 +105,7 @@ internal class LocalXtreamServer(
                 break
             }
             if (!running.get()) {
-                runCatching { socket.close() }
+                runCatching { socket.close() }.fold(onSuccess = {}, onFailure = {})
                 break
             }
             stateLock.withLock {
@@ -118,7 +118,7 @@ internal class LocalXtreamServer(
                     inFlightCount = (inFlightCount - 1).coerceAtLeast(0)
                     stateChanged.signalAll()
                 }
-                runCatching { socket.close() }
+                runCatching { socket.close() }.fold(onSuccess = {}, onFailure = {})
             }
         }
     }
@@ -226,10 +226,10 @@ internal class LocalXtreamServer(
 
     override fun close() {
         running.set(false)
-        runCatching { serverSocket.close() }
+        runCatching { serverSocket.close() }.fold(onSuccess = {}, onFailure = {})
         workers.shutdownNow()
-        runCatching { acceptThread.join(1_000) }
-        runCatching { workers.awaitTermination(1_000, TimeUnit.MILLISECONDS) }
+        runCatching { acceptThread.join(1_000) }.fold(onSuccess = {}, onFailure = {})
+        runCatching { workers.awaitTermination(1_000, TimeUnit.MILLISECONDS) }.fold(onSuccess = {}, onFailure = {})
     }
 
     companion object {

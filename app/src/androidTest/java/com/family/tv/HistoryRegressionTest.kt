@@ -50,7 +50,7 @@ class HistoryRegressionTest {
                 storesToClear.forEach(ViewModelStore::clear)
             }
         }
-        servers.forEach { runCatching { it.close() } }
+        servers.forEach { runCatching { it.close() }.fold(onSuccess = {}, onFailure = {}) }
         servers.clear()
         resetTestState()
     }
@@ -288,7 +288,7 @@ class HistoryRegressionTest {
             .edit()
             .clear()
             .commit()
-        runCatching { File(app.filesDir, "playlist_cache.json").delete() }
+        runCatching { File(app.filesDir, "playlist_cache.json").delete() }.fold(onSuccess = {}, onFailure = {})
     }
 
     private companion object {

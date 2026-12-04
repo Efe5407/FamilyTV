@@ -51,7 +51,7 @@ fun HomeScreen(
             Section.MOVIES -> moviesFocus
             Section.SERIES -> seriesFocus
         }
-        runCatching { target.requestFocus() }
+        runCatching { target.requestFocus() }.fold(onSuccess = {}, onFailure = {})
     }
 
     Column(

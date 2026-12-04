@@ -96,7 +96,7 @@ class XtreamClient(
         val req = Request.Builder().url(url).header("User-Agent", "FamilyTV/1.0").build()
         http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) error("Server answered HTTP ${r.code}")
-            return r.body!!.string()
+            return r.body.string()
         }
     }
 

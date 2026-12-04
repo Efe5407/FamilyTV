@@ -74,7 +74,7 @@ class SourceOwnershipRegressionTest {
         activeLatches.clear()
 
         for (scenario in activeScenarios) {
-            runCatching { scenario.close() }
+            runCatching { scenario.close() }.fold(onSuccess = {}, onFailure = {})
         }
         activeScenarios.clear()
 
@@ -89,7 +89,7 @@ class SourceOwnershipRegressionTest {
         }
 
         for (server in activeServers) {
-            runCatching { server.close() }
+            runCatching { server.close() }.fold(onSuccess = {}, onFailure = {})
         }
         activeServers.clear()
 
@@ -1020,7 +1020,7 @@ class SourceOwnershipRegressionTest {
 
     private fun clearTestAppState() {
         app.getSharedPreferences("sources", Context.MODE_PRIVATE).edit().clear().commit()
-        runCatching { File(app.filesDir, "playlist_cache.json").delete() }
+        runCatching { File(app.filesDir, "playlist_cache.json").delete() }.fold(onSuccess = {}, onFailure = {})
     }
 
     private fun startCatalogServer(
@@ -1144,11 +1144,11 @@ class SourceOwnershipRegressionTest {
                     break
                 }
                 if (!running.get()) {
-                    runCatching { socket.close() }
+                    runCatching { socket.close() }.fold(onSuccess = {}, onFailure = {})
                     break
                 }
                 runCatching { workers.execute { handle(socket) } }
-                    .onFailure { runCatching { socket.close() } }
+                    .onFailure { runCatching { socket.close() }.fold(onSuccess = {}, onFailure = {}) }
             }
         }
 
@@ -1172,16 +1172,16 @@ class SourceOwnershipRegressionTest {
                     out.write(headers.toByteArray(StandardCharsets.US_ASCII))
                     out.write(bytes)
                     out.flush()
-                }
+                }.fold(onSuccess = {}, onFailure = {})
             }
         }
 
         override fun close() {
             running.set(false)
-            runCatching { serverSocket.close() }
+            runCatching { serverSocket.close() }.fold(onSuccess = {}, onFailure = {})
             workers.shutdownNow()
-            runCatching { acceptThread.join(1_000) }
-            runCatching { workers.awaitTermination(1_000, TimeUnit.MILLISECONDS) }
+            runCatching { acceptThread.join(1_000) }.fold(onSuccess = {}, onFailure = {})
+            runCatching { workers.awaitTermination(1_000, TimeUnit.MILLISECONDS) }.fold(onSuccess = {}, onFailure = {})
         }
     }
 

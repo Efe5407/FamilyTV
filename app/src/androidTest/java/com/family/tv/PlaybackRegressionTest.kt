@@ -24,7 +24,7 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.media3.common.Player
@@ -91,7 +91,7 @@ class PlaybackRegressionTest {
     fun tearDown() {
         composeRule.mainClock.autoAdvance = true
         composeRule.runOnUiThread { mounted = false }
-        runCatching { composeRule.waitForIdle() }
+        runCatching { composeRule.waitForIdle() }.fold(onSuccess = {}, onFailure = {})
         mediaServer?.close()
         mediaServer = null
     }
@@ -461,7 +461,7 @@ class PlaybackRegressionTest {
                 }
             }
         } finally {
-            runCatching { onPlayer { it.removeListener(listener) } }
+            runCatching { onPlayer { it.removeListener(listener) } }.fold(onSuccess = {}, onFailure = {})
         }
     }
 
@@ -1903,7 +1903,7 @@ private class LoopbackMp4Server(
                 break
             }
             if (closed.get()) {
-                runCatching { socket.close() }
+                runCatching { socket.close() }.fold(onSuccess = {}, onFailure = {})
                 break
             }
             activeSockets += socket
@@ -1989,7 +1989,7 @@ private class LoopbackMp4Server(
             // Expected on client seek aborts or server shutdown.
         } finally {
             activeSockets.remove(socket)
-            runCatching { socket.close() }
+            runCatching { socket.close() }.fold(onSuccess = {}, onFailure = {})
         }
     }
 
@@ -2056,12 +2056,12 @@ private class LoopbackMp4Server(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        runCatching { serverSocket.close() }
+        runCatching { serverSocket.close() }.fold(onSuccess = {}, onFailure = {})
         for (socket in activeSockets) {
-            runCatching { socket.close() }
+            runCatching { socket.close() }.fold(onSuccess = {}, onFailure = {})
         }
         activeSockets.clear()
         executor.shutdownNow()
-        runCatching { executor.awaitTermination(2, TimeUnit.SECONDS) }
+        runCatching { executor.awaitTermination(2, TimeUnit.SECONDS) }.fold(onSuccess = {}, onFailure = {})
     }
 }

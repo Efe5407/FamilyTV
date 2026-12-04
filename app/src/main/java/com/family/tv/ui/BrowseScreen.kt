@@ -326,7 +326,7 @@ fun BrowseScreen(
                 lastClickedCardKey = itemKey
                 val isVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == matchIndex }
                 if (!isVisible) {
-                    runCatching { gridState.scrollToItem(matchIndex) }
+                    runCatching { gridState.scrollToItem(matchIndex) }.fold(onSuccess = {}, onFailure = {})
                 }
             }
 
@@ -350,7 +350,7 @@ fun BrowseScreen(
         }
         val visible = sidebarListState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex }
         if (!visible) {
-            runCatching { sidebarListState.scrollToItem(targetIndex) }
+            runCatching { sidebarListState.scrollToItem(targetIndex) }.fold(onSuccess = {}, onFailure = {})
         }
     }
 
@@ -380,7 +380,7 @@ fun BrowseScreen(
                 withFrameNanos { }
                 val isVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == matchIndex }
                 if (!isVisible) {
-                    runCatching { gridState.scrollToItem(matchIndex) }
+                    runCatching { gridState.scrollToItem(matchIndex) }.fold(onSuccess = {}, onFailure = {})
                 }
                 if (requestFocusBounded { cardFocusRequesters[returnKey] }) return@LaunchedEffect
             }
@@ -408,7 +408,7 @@ fun BrowseScreen(
             withFrameNanos { }
             val isVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == matchIndex }
             if (!isVisible) {
-                runCatching { gridState.scrollToItem(matchIndex) }
+                runCatching { gridState.scrollToItem(matchIndex) }.fold(onSuccess = {}, onFailure = {})
             }
             if (requestFocusBounded { cardFocusRequesters[targetKey] }) return@LaunchedEffect
         }
@@ -417,7 +417,7 @@ fun BrowseScreen(
             withFrameNanos { }
             val isFirstVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == 0 }
             if (!isFirstVisible) {
-                runCatching { gridState.scrollToItem(0) }
+                runCatching { gridState.scrollToItem(0) }.fold(onSuccess = {}, onFailure = {})
             }
             if (requestFocusBounded { cardFocusRequesters[firstKey] ?: firstVisibleCardFocus }) {
                 return@LaunchedEffect
@@ -438,7 +438,7 @@ fun BrowseScreen(
             val targetIndex = 3 + offset + groupIdx
             val visible = sidebarListState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex }
             if (!visible) {
-                runCatching { sidebarListState.scrollToItem(targetIndex) }
+                runCatching { sidebarListState.scrollToItem(targetIndex) }.fold(onSuccess = {}, onFailure = {})
             }
             requestFocusBounded { lockedCategoryFocus }
         } else {
@@ -645,7 +645,7 @@ fun BrowseScreen(
                     }
                     LaunchedEffect(Unit) {
                         withFrameNanos { }
-                        runCatching { searchFieldFocus.requestFocus() }
+                        runCatching { searchFieldFocus.requestFocus() }.fold(onSuccess = {}, onFailure = {})
                     }
                     Spacer(Modifier.height(14.dp))
                     OutlinedTextField(
@@ -850,7 +850,7 @@ private fun MovieInfoOverlay(
     val playFocus = remember { FocusRequester() }
     LaunchedEffect(movie.url) {
         withFrameNanos { }
-        runCatching { playFocus.requestFocus() }
+        runCatching { playFocus.requestFocus() }.fold(onSuccess = {}, onFailure = {})
     }
 
     BackHandler { onDismiss() }
@@ -936,7 +936,7 @@ private fun MovieInfoOverlay(
                     Text(
                         text = when {
                             loading -> strings.loadingInfo
-                            !info?.plot.isNullOrBlank() -> info!!.plot!!
+                            !info?.plot.isNullOrBlank() -> info.plot
                             else -> strings.noPlotAvailable
                         },
                         fontSize = 15.sp,

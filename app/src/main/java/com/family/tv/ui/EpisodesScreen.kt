@@ -57,7 +57,7 @@ fun EpisodesScreen(
     LaunchedEffect(episodes, targetIndex) {
         if (!episodes.isNullOrEmpty()) {
             if (targetIndex > 0) {
-                runCatching { listState.scrollToItem(targetIndex) }
+                runCatching { listState.scrollToItem(targetIndex) }.fold(onSuccess = {}, onFailure = {})
             }
             repeat(4) {
                 withFrameNanos { }
@@ -128,7 +128,7 @@ fun EpisodesScreen(
 
                 if (!seriesInfo?.plot.isNullOrBlank()) {
                     Text(
-                        text = seriesInfo!!.plot!!,
+                        text = seriesInfo.plot,
                         fontSize = 14.sp,
                         color = Color(0xFFD1D5DB),
                         lineHeight = 20.sp,

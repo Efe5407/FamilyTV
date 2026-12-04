@@ -31,7 +31,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -191,7 +191,7 @@ fun PlayerScreen(
     // Focus Play Now once when the Up Next overlay becomes visible
     LaunchedEffect(upNextVisible) {
         if (upNextVisible) {
-            runCatching { playNowFocus.requestFocus() }
+            runCatching { playNowFocus.requestFocus() }.fold(onSuccess = {}, onFailure = {})
         }
     }
 
@@ -300,7 +300,7 @@ fun PlayerScreen(
             delay(if (isLive) 3_000L else 4_500L)
             hudVisible = false
             isScrubberFocused = false
-            runCatching { rootFocusRequester.requestFocus() }
+            runCatching { rootFocusRequester.requestFocus() }.fold(onSuccess = {}, onFailure = {})
         }
     }
 
@@ -309,16 +309,16 @@ fun PlayerScreen(
         if (embedded) return@LaunchedEffect
         if (hudVisible) {
             val target = if (errorMessage != null) retryButtonFocus else primaryControlFocus
-            runCatching { target.requestFocus() }
+            runCatching { target.requestFocus() }.fold(onSuccess = {}, onFailure = {})
         } else if (upNextCountdown == null) {
-            runCatching { rootFocusRequester.requestFocus() }
+            runCatching { rootFocusRequester.requestFocus() }.fold(onSuccess = {}, onFailure = {})
         }
     }
 
     // Focus the retry button once when an error/EOF overlay appears
     LaunchedEffect(errorMessage, embedded) {
         if (!embedded && errorMessage != null) {
-            runCatching { retryButtonFocus.requestFocus() }
+            runCatching { retryButtonFocus.requestFocus() }.fold(onSuccess = {}, onFailure = {})
         }
     }
 
@@ -334,7 +334,7 @@ fun PlayerScreen(
                 ActivePicker.SUBTITLES -> subtitlesButtonFocus
                 ActivePicker.NONE -> primaryControlFocus
             }
-            runCatching { target.requestFocus() }
+            runCatching { target.requestFocus() }.fold(onSuccess = {}, onFailure = {})
             lastOpenedPicker = ActivePicker.NONE
         }
     }
@@ -519,9 +519,9 @@ fun PlayerScreen(
                             player.prepare()
                             player.playWhenReady = true
                             if (hudVisible) {
-                                runCatching { primaryControlFocus.requestFocus() }
+                                runCatching { primaryControlFocus.requestFocus() }.fold(onSuccess = {}, onFailure = {})
                             } else {
-                                runCatching { rootFocusRequester.requestFocus() }
+                                runCatching { rootFocusRequester.requestFocus() }.fold(onSuccess = {}, onFailure = {})
                             }
                         },
                         modifier = Modifier.focusRequester(retryButtonFocus),
@@ -923,7 +923,7 @@ private fun TrackPickerOverlay(
 ) {
     val listFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        runCatching { listFocus.requestFocus() }
+        runCatching { listFocus.requestFocus() }.fold(onSuccess = {}, onFailure = {})
     }
 
     Box(

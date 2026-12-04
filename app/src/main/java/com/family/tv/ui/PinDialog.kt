@@ -31,7 +31,7 @@ fun PinDialog(
     val firstDigitFocus = remember { FocusRequester() }
 
     LaunchedEffect(title, expectedPin) {
-        runCatching { firstDigitFocus.requestFocus() }
+        runCatching { firstDigitFocus.requestFocus() }.fold(onSuccess = {}, onFailure = {})
     }
 
     BackHandler { onDismiss() }

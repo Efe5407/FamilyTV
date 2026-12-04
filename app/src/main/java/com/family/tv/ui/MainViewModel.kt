@@ -372,7 +372,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     updateClient.newCall(req).execute().use { resp ->
                         if (resp.code == 404) return@withContext UpdateState.UpToDate
                         if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                        val json = JSONObject(resp.body?.string().orEmpty())
+                        val json = JSONObject(resp.body.string())
                         val rawTag = json.optString("tag_name").trim().removePrefix("v").removePrefix("V")
                         val assets = json.optJSONArray("assets")
                         var apkUrl: String? = null
@@ -422,7 +422,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
                     updateClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                        val body = resp.body ?: error("Empty response")
+                        val body = resp.body
                         val totalBytes = body.contentLength()
                         var downloaded = 0L
                         var lastPct = -1
@@ -464,7 +464,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 "package:${app.packageName}".toUri()
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { app.startActivity(permIntent) }
+            runCatching { app.startActivity(permIntent) }.fold(onSuccess = {}, onFailure = {})
             return
         }
 
@@ -474,7 +474,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        runCatching { app.startActivity(installIntent) }
+        runCatching { app.startActivity(installIntent) }.fold(onSuccess = {}, onFailure = {})
     }
 
     private fun isNewerVersion(remote: String, local: String): Boolean {

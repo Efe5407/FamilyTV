@@ -205,18 +205,18 @@ internal class LoopbackImageServer private constructor(
             // Expected on client disconnect or during server shutdown.
         } finally {
             activeSockets.remove(socket)
-            runCatching { socket.close() }
+            runCatching { socket.close() }.fold(onSuccess = {}, onFailure = {})
         }
     }
 
     override fun close() {
         running.set(false)
-        runCatching { serverSocket.close() }
-        activeSockets.forEach { socket -> runCatching { socket.close() } }
+        runCatching { serverSocket.close() }.fold(onSuccess = {}, onFailure = {})
+        activeSockets.forEach { socket -> runCatching { socket.close() }.fold(onSuccess = {}, onFailure = {}) }
         activeSockets.clear()
         workerPool.shutdownNow()
-        runCatching { workerPool.awaitTermination(2, TimeUnit.SECONDS) }
-        runCatching { acceptThread.join(2_000) }
+        runCatching { workerPool.awaitTermination(2, TimeUnit.SECONDS) }.fold(onSuccess = {}, onFailure = {})
+        runCatching { acceptThread.join(2_000) }.fold(onSuccess = {}, onFailure = {})
         keyStoreAlias?.let { deleteKeyStoreAlias(it) }
     }
 
@@ -313,7 +313,7 @@ internal class LoopbackImageServer private constructor(
                 if (ks.containsAlias(alias)) {
                     ks.deleteEntry(alias)
                 }
-            }
+            }.fold(onSuccess = {}, onFailure = {})
         }
 
         private fun createSingleKeyManager(

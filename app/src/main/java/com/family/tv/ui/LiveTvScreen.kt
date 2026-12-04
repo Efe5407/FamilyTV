@@ -93,7 +93,7 @@ fun LiveTvScreen(
         val targetRowKey = livePreviewRowKey(session.channels[targetIdx])
         val isVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
         if (!isVisible) {
-            runCatching { listState.scrollToItem(targetIdx) }
+            runCatching { listState.scrollToItem(targetIdx) }.fold(onSuccess = {}, onFailure = {})
         }
         requestPreviewFocusBounded { rowFocusRequesters[targetRowKey] }
     }
