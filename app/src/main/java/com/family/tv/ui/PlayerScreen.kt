@@ -1,5 +1,4 @@
 @file:OptIn(
-    UnstableApi::class,
     ExperimentalTvMaterial3Api::class,
     ExperimentalComposeUiApi::class,
 )
@@ -61,6 +60,7 @@ import com.family.tv.data.SubtitleSize
 import kotlinx.coroutines.delay
 import java.util.Locale
 
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 private enum class AspectOption(
     val modeName: String,
     val resizeMode: Int,
@@ -83,6 +83,7 @@ private data class TrackOption(
 
 private enum class ActivePicker { NONE, AUDIO, SUBTITLES }
 
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 @Composable
 fun PlayerScreen(
     channel: Channel,

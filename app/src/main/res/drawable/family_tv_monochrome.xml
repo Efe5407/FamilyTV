@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Rounded TV bezel outline -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M33,26 H75 C79.4,26 83,29.6 83,34 V60 C83,64.4 79.4,68 75,68 H33 C28.6,68 25,64.4 25,60 V34 C25,29.6 28.6,26 33,26 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.2" />
+
+    <!-- Play triangle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M47,37.5 L63,46.5 L47,55.5 Z" />
+
+    <!-- Three-section TV stand -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M33,72 H46 V74.6 H33 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M47.5,72 H60.5 V74.6 H47.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M62,72 H75 V74.6 H62 Z" />
+
+    <!-- Three family silhouettes below the stand -->
+    <!-- Left figure -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M41.5,77.6 A2.4,2.4 0 1,0 41.5,82.4 A2.4,2.4 0 1,0 41.5,77.6 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36.8,86 C36.8,83.5 38.9,82.4 41.5,82.4 C44.1,82.4 46.2,83.5 46.2,86 Z" />
+
+    <!-- Center figure -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,76.4 A2.8,2.8 0 1,0 54,82 A2.8,2.8 0 1,0 54,76.4 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48.4,86 C48.4,83.1 50.9,81.8 54,81.8 C57.1,81.8 59.6,83.1 59.6,86 Z" />
+
+    <!-- Right figure -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M66.5,77.6 A2.4,2.4 0 1,0 66.5,82.4 A2.4,2.4 0 1,0 66.5,77.6 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M61.8,86 C61.8,83.5 63.9,82.4 66.5,82.4 C69.1,82.4 71.2,83.5 71.2,86 Z" />
+
+</vector>

@@ -9,4 +9,5 @@
         </aapt:attr>
     </background>
     <foreground android:drawable="@drawable/family_tv_logo" />
+    <monochrome android:drawable="@drawable/family_tv_monochrome" />
 </adaptive-icon>

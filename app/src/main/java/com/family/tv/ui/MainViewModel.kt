@@ -2,10 +2,10 @@ package com.family.tv.ui
 
 import android.app.Application
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.family.tv.BuildConfig
@@ -462,7 +462,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(updateState = UpdateState.ReadyToInstall(apkFile, needsPermission = true)) }
             val permIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${app.packageName}")
+                "package:${app.packageName}".toUri()
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching { app.startActivity(permIntent) }
             return

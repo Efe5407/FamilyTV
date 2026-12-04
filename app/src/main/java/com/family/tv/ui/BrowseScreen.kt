@@ -1129,10 +1129,10 @@ private fun PosterCard(
 private fun LiveChannelCard(
     ch: Channel,
     isFavorite: Boolean,
-    nowTitle: String? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    nowTitle: String? = null,
 ) {
     val accent = remember(ch.name) {
         CardAccents[(ch.name.hashCode() and 0x7FFFFFFF) % CardAccents.size]

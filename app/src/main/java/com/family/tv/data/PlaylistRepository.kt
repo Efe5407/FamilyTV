@@ -1,6 +1,7 @@
 package com.family.tv.data
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -128,54 +129,54 @@ class PlaylistRepository(private val context: Context) {
 
         val explicitLastSource = prefs.getString("last_source", null)?.let(::decode)
         val targetScope = explicitLastSource?.let(::scopeId) ?: UNASSIGNED_SCOPE
-        val editor = prefs.edit()
-
-        if (prefs.contains("favorites")) {
-            val dst = scopedKey("favorites", targetScope)
-            if (!prefs.contains(dst)) {
-                editor.putStringSet(dst, prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet())
-            }
-            editor.remove("favorites")
-        }
-        if (prefs.contains("recent")) {
-            val dst = scopedKey("recent", targetScope)
-            if (!prefs.contains(dst)) {
-                prefs.getString("recent", null)?.let { editor.putString(dst, it) }
-            }
-            editor.remove("recent")
-        }
-        if (prefs.contains("watch_progress")) {
-            val dst = scopedKey("watch_progress", targetScope)
-            if (!prefs.contains(dst)) {
-                prefs.getString("watch_progress", null)?.let { editor.putString(dst, it) }
-            }
-            editor.remove("watch_progress")
-        }
-        if (prefs.contains("series_last_ep")) {
-            val dst = scopedKey("series_last_ep", targetScope)
-            if (!prefs.contains(dst)) {
-                prefs.getString("series_last_ep", null)?.let { editor.putString(dst, it) }
-            }
-            editor.remove("series_last_ep")
-        }
-        if (prefs.contains("locked_categories")) {
-            val dst = scopedKey("locked_categories", targetScope)
-            if (!prefs.contains(dst)) {
-                editor.putStringSet(dst, prefs.getStringSet("locked_categories", emptySet())?.toSet() ?: emptySet())
-            }
-            editor.remove("locked_categories")
-        }
-        if (prefs.contains("adult_locks_seeded")) {
-            if (prefs.getBoolean("adult_locks_seeded", false)) {
-                val dst = scopedKey(KEY_LEGACY_ADULT_SEEDED, targetScope)
+        prefs.edit {
+            if (prefs.contains("favorites")) {
+                val dst = scopedKey("favorites", targetScope)
                 if (!prefs.contains(dst)) {
-                    editor.putBoolean(dst, true)
+                    putStringSet(dst, prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet())
                 }
+                remove("favorites")
             }
-            editor.remove("adult_locks_seeded")
-        }
+            if (prefs.contains("recent")) {
+                val dst = scopedKey("recent", targetScope)
+                if (!prefs.contains(dst)) {
+                    prefs.getString("recent", null)?.let { putString(dst, it) }
+                }
+                remove("recent")
+            }
+            if (prefs.contains("watch_progress")) {
+                val dst = scopedKey("watch_progress", targetScope)
+                if (!prefs.contains(dst)) {
+                    prefs.getString("watch_progress", null)?.let { putString(dst, it) }
+                }
+                remove("watch_progress")
+            }
+            if (prefs.contains("series_last_ep")) {
+                val dst = scopedKey("series_last_ep", targetScope)
+                if (!prefs.contains(dst)) {
+                    prefs.getString("series_last_ep", null)?.let { putString(dst, it) }
+                }
+                remove("series_last_ep")
+            }
+            if (prefs.contains("locked_categories")) {
+                val dst = scopedKey("locked_categories", targetScope)
+                if (!prefs.contains(dst)) {
+                    putStringSet(dst, prefs.getStringSet("locked_categories", emptySet())?.toSet() ?: emptySet())
+                }
+                remove("locked_categories")
+            }
+            if (prefs.contains("adult_locks_seeded")) {
+                if (prefs.getBoolean("adult_locks_seeded", false)) {
+                    val dst = scopedKey(KEY_LEGACY_ADULT_SEEDED, targetScope)
+                    if (!prefs.contains(dst)) {
+                        putBoolean(dst, true)
+                    }
+                }
+                remove("adult_locks_seeded")
+            }
 
-        editor.putBoolean(KEY_LEGACY_MIGRATED, true).apply()
+            putBoolean(KEY_LEGACY_MIGRATED, true)
+        }
     }
 
     // ---- saved sources ----
@@ -198,10 +199,10 @@ class PlaylistRepository(private val context: Context) {
 
     fun save(s: Source) {
         val e = encode(s) ?: return
-        prefs.edit()
-            .putStringSet("items", prefs.getStringSet("items", emptySet())!! + e)
-            .putString("last_source", e)
-            .apply()
+        prefs.edit {
+            putStringSet("items", prefs.getStringSet("items", emptySet())!! + e)
+            putString("last_source", e)
+        }
     }
 
     fun lastSource(): Source? {
@@ -211,12 +212,13 @@ class PlaylistRepository(private val context: Context) {
 
     fun forget(s: Source) {
         val e = encode(s) ?: return
-        val editor = prefs.edit().putStringSet("items", prefs.getStringSet("items", emptySet())!! - e)
-        if (prefs.getString("last_source", null) == e) {
-            editor.remove("last_source")
-            runCatching { cacheFile.delete() }
+        prefs.edit {
+            putStringSet("items", prefs.getStringSet("items", emptySet())!! - e)
+            if (prefs.getString("last_source", null) == e) {
+                remove("last_source")
+                runCatching { cacheFile.delete() }
+            }
         }
-        editor.apply()
     }
 
     // ---- instant startup cache ----
@@ -314,13 +316,13 @@ class PlaylistRepository(private val context: Context) {
     fun parentalPin(): String? = prefs.getString("parental_pin", null)?.takeIf { it.length == 4 }
 
     fun setParentalPin(pin: String?) {
-        val editor = prefs.edit()
-        if (pin.isNullOrBlank()) {
-            editor.remove("parental_pin")
-        } else {
-            editor.putString("parental_pin", pin)
+        prefs.edit {
+            if (pin.isNullOrBlank()) {
+                remove("parental_pin")
+            } else {
+                putString("parental_pin", pin)
+            }
         }
-        editor.apply()
     }
 
     fun lockedCategories(): Set<String> =
@@ -332,10 +334,10 @@ class PlaylistRepository(private val context: Context) {
         val observedKey = scopedKey(KEY_OBSERVED_ADULT_CATEGORIES)
         val observed = prefs.getStringSet(observedKey, emptySet())?.toMutableSet() ?: mutableSetOf()
         observed.add(catKey)
-        prefs.edit()
-            .putStringSet(scopedKey("locked_categories"), current)
-            .putStringSet(observedKey, observed)
-            .apply()
+        prefs.edit {
+            putStringSet(scopedKey("locked_categories"), current)
+            putStringSet(observedKey, observed)
+        }
         return current
     }
 
@@ -353,10 +355,10 @@ class PlaylistRepository(private val context: Context) {
 
         if (legacySeeded) {
             val updatedObserved = observed + adultCatKeys
-            prefs.edit()
-                .putStringSet(observedKey, updatedObserved)
-                .remove(legacySeededKey)
-                .apply()
+            prefs.edit {
+                putStringSet(observedKey, updatedObserved)
+                remove(legacySeededKey)
+            }
             return lockedCategories()
         }
 
@@ -365,10 +367,10 @@ class PlaylistRepository(private val context: Context) {
 
         val mergedLocks = lockedCategories() + newlyEncountered
         val updatedObserved = observed + newlyEncountered
-        prefs.edit()
-            .putStringSet(scopedKey("locked_categories", scope), mergedLocks)
-            .putStringSet(observedKey, updatedObserved)
-            .apply()
+        prefs.edit {
+            putStringSet(scopedKey("locked_categories", scope), mergedLocks)
+            putStringSet(observedKey, updatedObserved)
+        }
         return mergedLocks
     }
 
@@ -376,14 +378,14 @@ class PlaylistRepository(private val context: Context) {
     fun autoLoginEnabled(): Boolean = prefs.getBoolean("auto_login", true)
 
     fun setAutoLoginEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean("auto_login", enabled).apply()
+        prefs.edit { putBoolean("auto_login", enabled) }
     }
 
     fun language(): AppLanguage =
         if (prefs.getString("language", "en") == "tr") AppLanguage.TR else AppLanguage.EN
 
     fun setLanguage(lang: AppLanguage) {
-        prefs.edit().putString("language", lang.code).apply()
+        prefs.edit { putString("language", lang.code) }
     }
 
     fun subtitleSize(): SubtitleSize = when (prefs.getString("subtitle_size", "normal")) {
@@ -393,7 +395,7 @@ class PlaylistRepository(private val context: Context) {
     }
 
     fun setSubtitleSize(size: SubtitleSize) {
-        prefs.edit().putString("subtitle_size", size.key).apply()
+        prefs.edit { putString("subtitle_size", size.key) }
     }
 
     // ---- watch progress ----
@@ -421,7 +423,7 @@ class PlaylistRepository(private val context: Context) {
         } else {
             root.put(url, JSONObject().put("p", positionMs).put("d", durationMs))
         }
-        prefs.edit().putString(key, root.toString()).apply()
+        prefs.edit { putString(key, root.toString()) }
         return allProgress()
     }
 
@@ -440,23 +442,23 @@ class PlaylistRepository(private val context: Context) {
         val key = scopedKey("series_last_ep")
         val root = runCatching { JSONObject(prefs.getString(key, "{}")) }.getOrDefault(JSONObject())
         root.put(seriesId.toString(), episodeUrl)
-        prefs.edit().putString(key, root.toString()).apply()
+        prefs.edit { putString(key, root.toString()) }
         return seriesEpisodeMap()
     }
 
     fun clearProgress(): Map<String, WatchProgress> {
-        val editor = prefs.edit()
-            .remove("watch_progress")
-            .remove("series_last_ep")
-            .remove("recent")
-        prefs.all.keys.forEach { key ->
-            if (key.startsWith(SCOPED_PREFIX) &&
-                (key.endsWith(":watch_progress") || key.endsWith(":series_last_ep") || key.endsWith(":recent"))
-            ) {
-                editor.remove(key)
+        prefs.edit {
+            remove("watch_progress")
+            remove("series_last_ep")
+            remove("recent")
+            prefs.all.keys.forEach { key ->
+                if (key.startsWith(SCOPED_PREFIX) &&
+                    (key.endsWith(":watch_progress") || key.endsWith(":series_last_ep") || key.endsWith(":recent"))
+                ) {
+                    remove(key)
+                }
             }
         }
-        editor.apply()
         return emptyMap()
     }
 
@@ -467,7 +469,7 @@ class PlaylistRepository(private val context: Context) {
     fun toggleFavorite(key: String): Set<String> {
         val current = favorites().toMutableSet()
         if (!current.add(key)) current.remove(key)
-        prefs.edit().putStringSet(scopedKey("favorites"), current).apply()
+        prefs.edit { putStringSet(scopedKey("favorites"), current) }
         return current
     }
 
@@ -479,7 +481,7 @@ class PlaylistRepository(private val context: Context) {
     fun recordRecent(key: String): List<String> {
         val updated = (listOf(key) + recent().filterNot { it == key }).take(30)
         val arr = JSONArray().apply { updated.forEach(::put) }
-        prefs.edit().putString(scopedKey("recent"), arr.toString()).apply()
+        prefs.edit { putString(scopedKey("recent"), arr.toString()) }
         return updated
     }
 
