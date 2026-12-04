@@ -112,6 +112,8 @@ class AppStrings(val lang: AppLanguage) {
 
     // Setup
     val setupSubtitle = if (tr) "Kayıtlı bir liste seçin veya yeni Xtream / M3U kaynağı bağlayın." else "Select a saved playlist or connect a new Xtream / M3U source."
+    val signingIn = if (tr) "Oturum açılıyor…" else "Signing you in…"
+    val loadingSavedPlaylist = if (tr) "Kayıtlı listeniz yükleniyor" else "Loading your saved playlist"
     val loadingPlaylist = if (tr) "Liste yükleniyor… (büyük hesaplar birkaç saniye sürebilir)" else "Loading playlist… (large accounts can take a few seconds)"
     val savedPlaylists = if (tr) "Kayıtlı Listeler" else "Saved Playlists"
     val removeSavedPlaylist = if (tr) "Sil" else "Remove"

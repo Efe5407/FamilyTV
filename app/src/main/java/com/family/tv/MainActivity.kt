@@ -170,6 +170,9 @@ class MainActivity : ComponentActivity() {
                                 onSwitchSource = vm::closePlaylist,
                             )
                         }
+                        s.autoLoginLoading -> {
+                            AutoLoginLoadingScreen(strings = strings)
+                        }
                         else -> SetupScreen(s, strings, vm::load, vm::forget)
                     }
                 }

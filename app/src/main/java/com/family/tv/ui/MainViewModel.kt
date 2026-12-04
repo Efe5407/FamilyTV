@@ -53,6 +53,7 @@ data class LivePlaybackSession(
 
 data class UiState(
     val loading: Boolean = false,
+    val autoLoginLoading: Boolean = false,
     val error: String? = null,
     val channels: List<Channel> = emptyList(),
     val selectedSection: Section? = null,
@@ -164,6 +165,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun startAutoLogin(src: Source) {
         val gen = beginLoadRequest()
+        _state.update { it.copy(autoLoginLoading = true, loading = false, error = null) }
         activeLoadJob = viewModelScope.launch {
             val cached = withContext(Dispatchers.IO) { repo.loadCachedChannels(src) }
             if (loadGeneration != gen) return@launch
@@ -179,8 +181,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun load(source: Source, background: Boolean = false) {
         val gen = beginLoadRequest()
-        if (!background) {
-            _state.update { it.copy(loading = true, error = null) }
+        if (background) {
+            _state.update { it.copy(loading = false, autoLoginLoading = false) }
+        } else {
+            _state.update { it.copy(loading = true, autoLoginLoading = false, error = null) }
         }
         activeLoadJob = viewModelScope.launch {
             executeLoad(source, background = background, gen = gen)
@@ -201,7 +205,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             throw e
         } catch (e: Exception) {
             if (!background && loadGeneration == gen) {
-                _state.update { it.copy(loading = false, error = e.message ?: "Failed to load") }
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        autoLoginLoading = false,
+                        error = e.message ?: "Failed to load",
+                    )
+                }
             }
         } finally {
             stagedFile?.let { file ->
@@ -227,6 +237,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             sanitizeLiveSession(
                 it.copy(
+                    loading = false,
+                    autoLoginLoading = false,
+                    error = null,
                     channels = cached,
                     lockedCategories = locks,
                     favorites = favorites,
@@ -265,6 +278,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { current ->
             val base = current.copy(
                 loading = false,
+                autoLoginLoading = false,
                 error = null,
                 channels = fetched.channels,
                 lockedCategories = locks,
@@ -991,6 +1005,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 loading = false,
+                autoLoginLoading = false,
                 error = null,
                 channels = emptyList(),
                 selectedSection = null,
